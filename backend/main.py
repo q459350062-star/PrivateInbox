@@ -6,7 +6,7 @@ import os
 import secrets
 import time
 from contextlib import asynccontextmanager
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import parse_qsl
@@ -24,7 +24,7 @@ SESSION_SECRET = os.environ["SESSION_SECRET"].encode()
 SIGNALWIRE_SIGNING_KEY = os.environ["SIGNALWIRE_SIGNING_KEY"]
 SIGNALWIRE_WEBHOOK_URL = os.environ["SIGNALWIRE_WEBHOOK_URL"]
 SESSION_SECONDS = 60 * 60 * 24 * 7
-LOGIN_ATTEMPTS = defaultdict(deque)
+LOGIN_ATTEMPTS = OrderedDict()
 SCHEMA = Path(__file__).with_name("schema.sql").read_text()
 
 if len(INBOX_PASSWORD) < 16:
@@ -112,15 +112,18 @@ def health():
 def login(request: Request, response: Response, password: Annotated[str, Form()]):
     ip = request.client.host if request.client else "unknown"
     now = time.time()
-    attempts = LOGIN_ATTEMPTS[ip]
+    attempts = LOGIN_ATTEMPTS.pop(ip, deque())
     while attempts and attempts[0] < now - 900:
         attempts.popleft()
     if len(attempts) >= 5:
+        LOGIN_ATTEMPTS[ip] = attempts
         raise HTTPException(429, "Too many login attempts")
     if not hmac.compare_digest(password, INBOX_PASSWORD):
         attempts.append(now)
+        LOGIN_ATTEMPTS[ip] = attempts
+        while len(LOGIN_ATTEMPTS) > 4096:
+            LOGIN_ATTEMPTS.popitem(last=False)
         raise HTTPException(401, "Invalid password")
-    attempts.clear()
     csrf = secrets.token_urlsafe(32)
     response.set_cookie("inbox_session", make_session(csrf), httponly=True,
                         secure=True, samesite="strict", max_age=SESSION_SECONDS,
