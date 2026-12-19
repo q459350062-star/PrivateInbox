@@ -7,40 +7,54 @@ os.environ.setdefault("SIGNALWIRE_SIGNING_KEY", "test-signing-key")
 os.environ.setdefault("SIGNALWIRE_WEBHOOK_URL", "https://example.test/webhooks/signalwire")
 os.environ.setdefault("APP_ORIGIN", "https://example.test")
 
+import pytest
 from fastapi.testclient import TestClient
 import main
 
-client = TestClient(main.app, base_url="https://example.test")
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(main.app, base_url="https://example.test") as test_client:
+        yield test_client
 
 
-def test_homepage_serves_private_inbox():
+@pytest.fixture(autouse=True)
+def reset_database(client):
+    client.cookies.clear()
+    main.LOGIN_ATTEMPTS.clear()
+    with main.db() as conn:
+        conn.execute("TRUNCATE inbox_messages, inbox_numbers RESTART IDENTITY CASCADE")
+    yield
+    client.cookies.clear()
+
+
+def test_homepage_serves_private_inbox(client):
     response = client.get("/")
     assert response.status_code == 200
     assert "PrivateInbox" in response.text
 
 
-def test_static_assets_are_served():
+def test_static_assets_are_served(client):
     response = client.get("/assets/app.js")
     assert response.status_code == 200
     assert "api/messages" in response.text
 
 
-def test_messages_require_authentication():
+def test_messages_require_authentication(client):
     response = client.get("/api/messages")
     assert response.status_code == 401
 
 
-def test_numbers_require_authentication():
+def test_numbers_require_authentication(client):
     response = client.get("/api/numbers")
     assert response.status_code == 401
 
 
-def test_session_requires_authentication():
+def test_session_requires_authentication(client):
     response = client.get("/api/session")
     assert response.status_code == 401
 
 
-def test_webhook_rejects_missing_signature():
+def test_webhook_rejects_missing_signature(client):
     response = client.post(
         "/webhooks/signalwire",
         data={"MessageSid": "SM-test", "From": "+15550000001",
@@ -49,7 +63,7 @@ def test_webhook_rejects_missing_signature():
     assert response.status_code == 403
 
 
-def test_login_rejects_wrong_password():
+def test_login_rejects_wrong_password(client):
     response = client.post("/api/login", data={"password": "incorrect-password"})
     assert response.status_code == 401
 
@@ -67,7 +81,7 @@ def test_session_signature_detects_tampering():
         raise AssertionError("Tampered session token was accepted")
 
 
-def test_private_api_responses_are_not_cached():
+def test_private_api_responses_are_not_cached(client):
     response = client.get("/api/session")
     assert response.headers.get("cache-control") == "no-store"
     assert response.headers.get("x-frame-options") == "DENY"
