@@ -109,7 +109,7 @@ test("webhook validates provider signature and stores registered number", async 
   assert.equal(response.status, 200);
   assert.equal(bindings.DB.state.inserted.length, 1);
   assert.equal(bindings.DB.state.inserted[0][0], "SM-test-2");
-  assert.match(bindings.DB.state.inserted[0][3], /^v1\\./);
+  assert.match(bindings.DB.state.inserted[0][3], /^v1\./);
   assert.equal(bindings.DB.state.inserted[0][3].includes("654321"), false);
 });
 
@@ -132,7 +132,7 @@ test("messages are encrypted at rest and decrypted only through authenticated AP
   }), bindings);
   assert.equal(hook.status, 200);
   const stored = bindings.DB.state.inserted[0][3];
-  assert.match(stored, /^v1\\./);
+  assert.match(stored, /^v1\./);
   assert.equal(stored.includes("918273"), false);
   const inbox = await worker.fetch(new Request("https://inbox.example/api/messages", { headers: { cookie: cookies } }), bindings);
   assert.equal(inbox.status, 200);
@@ -164,7 +164,7 @@ test("repeated form fields are included in signature in original duplicate order
   }), bindings);
   assert.equal(response.status, 200);
   assert.equal(bindings.DB.state.inserted.length, 1);
-  assert.match(bindings.DB.state.inserted[0][3], /^v1\\./);
+  assert.match(bindings.DB.state.inserted[0][3], /^v1\./);
   assert.notEqual(bindings.DB.state.inserted[0][3], "first");
 });
 
