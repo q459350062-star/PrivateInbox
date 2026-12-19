@@ -15,6 +15,7 @@ test("recognizes additional social, creator, finance and productivity services",
   assert.equal(detectPlatform({from:"Cash App",body:"Your code is 123456"}), "Cash App");
   assert.equal(detectPlatform({from:"Twitch",body:"Your verification code is 123456"}), "Twitch");
   assert.equal(detectPlatform({from:"DoorDash",body:"Your code is 123456"}), "DoorDash");
+  assert.equal(detectPlatform({from:"not-tiktok.example",body:"hello"}), "其他 / 未识别");
 });
 
 test("extracts a code near multilingual verification keywords", () => {
