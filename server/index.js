@@ -135,11 +135,18 @@ app.get("/api/messages", requireAuth, (req, res) => {
   res.json({ messages: rows });
 });
 app.post("/api/send", requireAuth, requireSameSiteAction, async (req, res) => {
+  const ip = req.ip || "unknown";
+  const now = Date.now();
+  const bucket = sendAttempts.get(ip) || { count: 0, resetAt: now + 60000 };
+  if (now >= bucket.resetAt) { bucket.count = 0; bucket.resetAt = now + 60000; }
+  if (bucket.count >= 5) return res.status(429).json({ error: "Please wait before sending more messages." });
   if (!twilioConfigured()) return res.status(503).json({ error: "SMS provider is not configured yet." });
   const to = String(req.body?.to || "");
   const body = String(req.body?.body || "");
   if (!normalizePhone(to)) return res.status(400).json({ error: "Recipient must be an E.164 phone number." });
   if (!body.trim() || body.length > 1500) return res.status(400).json({ error: "Message must contain 1–1500 characters." });
+  bucket.count += 1;
+  sendAttempts.set(ip, bucket);
   try {
     const form = new URLSearchParams({ To: to, From: FROM, Body: body });
     const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${SID}/Messages.json`, {
