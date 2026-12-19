@@ -10,8 +10,10 @@ Alternative deployment target; the existing FastAPI/Render implementation is unc
 - Signature validation, duplicate-message protection and daily 30-day cleanup
 
 ## Cost boundary
-Workers and D1 offer free tiers with quotas. This low-volume personal app is
-designed for those limits, but quotas and terms can change. No paid resources
+Workers Free currently includes 100,000 requests per day. D1 Free currently
+includes 5 million rows read/day, 100,000 rows written/day and 5 GB total
+storage across the account. These quotas can change and are enforced; excess
+D1 usage can cause queries to fail until the daily reset. No paid resources
 are created by this code change. The US phone number and inbound SMS remain
 separate provider charges; the website does not generate a phone number.
 
