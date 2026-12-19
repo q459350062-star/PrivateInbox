@@ -10,14 +10,14 @@ test("Twilio webhook signature accepts authentic parameters only", () => {
     Body: "A private test message",
     From: "+17605550123",
     MessageSid: "SM1234567890",
-    To: "+17602271828",
+    To: "+15555550123",
   };
   const suffix = Object.keys(params).sort().map(key => key + params[key]).join("");
   const signature = crypto.createHmac("sha1", token).update(url + suffix).digest("base64");
   const provider = createTwilioProvider({
     accountSid: "AC123",
     authToken: token,
-    fromNumber: "+17602271828",
+    fromNumber: "+15555550123",
     webhookUrl: url,
   });
 
