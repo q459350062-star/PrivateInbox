@@ -20,7 +20,7 @@
 Required:
 - `INBOX_PASSWORD`: at least 12 characters; use a unique random password.
 - `SESSION_SECRET`: at least 32 random bytes, kept private. It signs sessions
-  and derives the message encryption key.
+  and derives the message encryption key via HKDF.
 
 Optional provider configuration:
 - `TWILIO_ACCOUNT_SID`
