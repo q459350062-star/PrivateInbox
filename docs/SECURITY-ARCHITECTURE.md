@@ -5,8 +5,9 @@
 - The browser uses same-origin `/api` routes only.
 - Provider credentials are read only by the server from environment variables.
 - A single private password protects access; there is no public registration.
-- The server issues a seven-day HTTP-only, SameSite=Strict cookie signed with
-  HMAC-SHA256. Production cookies are Secure.
+- The server issues a seven-day HTTP-only, SameSite=Strict cookie containing a
+  random 256-bit token. Only its SHA-256 hash is stored in SQLite; logout revokes
+  the token. Production cookies are Secure.
 - State-changing browser requests require a custom same-origin request header.
 - Login attempts and outbound sends have per-IP in-memory rate limits.
 - SQLite stores message metadata; message bodies are encrypted using
@@ -19,8 +20,8 @@
 
 Required:
 - `INBOX_PASSWORD`: at least 12 characters; use a unique random password.
-- `SESSION_SECRET`: at least 32 random bytes, kept private. It signs sessions
-  and derives the message encryption key via HKDF.
+- `SESSION_SECRET`: at least 32 random bytes, kept private. It derives the
+  message encryption key via HKDF.
 
 Optional provider configuration:
 - `TWILIO_ACCOUNT_SID`
