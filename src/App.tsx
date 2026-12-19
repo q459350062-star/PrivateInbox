@@ -12,7 +12,7 @@ type Message = {
   createdAt: string;
 };
 
-type Session = { authenticated: boolean; phoneNumber?: string | null };
+type Session = { authenticated: boolean; phoneNumber?: string | null; providerConfigured?: boolean };
 
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
@@ -130,6 +130,7 @@ export default function App() {
         </div>
         <section className="compose panel">
           <h2>New message</h2>
+          {!session.providerConfigured && <p className="muted">SMS provider is not connected yet. Sending is disabled until a verified provider is configured.</p>}
           <form onSubmit={send}>
             <label htmlFor="recipient">Recipient</label>
             <input id="recipient" type="tel" inputMode="tel" autoComplete="tel"
@@ -139,7 +140,7 @@ export default function App() {
               value={body} onChange={(e) => setBody(e.target.value)} required />
             <div className="compose-footer">
               <span className="muted">Provider credentials stay on the server.</span>
-              <button disabled={busy || !to.trim() || !body.trim()}>{busy ? "Sending…" : "Send message"}</button>
+              <button disabled={busy || !session.providerConfigured || !to.trim() || !body.trim()}>{busy ? "Sending…" : "Send message"}</button>
             </div>
           </form>
         </section>
