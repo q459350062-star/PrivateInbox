@@ -25,6 +25,8 @@ SESSION_SECONDS = 60 * 60 * 24 * 7
 LOGIN_ATTEMPTS = defaultdict(deque)
 SCHEMA = Path(__file__).with_name("schema.sql").read_text()
 
+if len(INBOX_PASSWORD) < 16:
+    raise RuntimeError("INBOX_PASSWORD must contain at least 16 characters")
 if len(SESSION_SECRET) < 32:
     raise RuntimeError("SESSION_SECRET must contain at least 32 bytes")
 
