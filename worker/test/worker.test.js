@@ -106,7 +106,7 @@ test("webhook validates provider signature and stores registered number", async 
 
 test("repeated form fields are included in signature in original duplicate order", async () => {
   const bindings = env();
-  const body = "MessageSid=SM-repeat&To=%2B15551234567&From=%2B15557654321&Body=first&Body=second";
+  const body = "MessageSid=SM-repeat&To=%2B15551234567&From=%2B15557654321&Body=first&Extra=first&Extra=second";
   const form = new URLSearchParams(body);
   const entries = [...form.entries()].sort((a,b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
   const signature = createHmac("sha1", bindings.SIGNALWIRE_SIGNING_KEY)
@@ -246,4 +246,14 @@ test("webhook fails closed when signing configuration is missing", async () => {
     body: "MessageSid=SM-x"
   }), bindings);
   assert.equal(response.status, 503);
+});
+
+
+test("login rejects lookalike form content types", async () => {
+  const response = await worker.fetch(new Request("https://inbox.example/api/login", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded-evil" },
+    body: "password=wrong"
+  }), env());
+  assert.equal(response.status, 415);
 });
