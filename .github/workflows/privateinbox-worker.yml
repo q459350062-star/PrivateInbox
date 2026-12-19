@@ -2,7 +2,7 @@ name: PrivateInbox Cloudflare Worker checks
 
 on:
   push:
-    branches: [feat/cloudflare-free-inbox]
+    branches: [main, feat/cloudflare-free-inbox]
     paths:
       - "worker/**"
       - ".github/workflows/privateinbox-worker.yml"
