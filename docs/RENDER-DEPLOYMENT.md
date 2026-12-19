@@ -14,8 +14,7 @@ No Render service or paid resource is created by this repository change.
 ## Required environment secrets
 
 - `INBOX_PASSWORD`: unique random password, at least 12 characters.
-- `SESSION_SECRET`: at least 32 random bytes. This signs sessions and derives
-  the AES-256-GCM message encryption key.
+- `SESSION_SECRET`: at least 32 random bytes. This derives the AES-256-GCM message encryption key.
 - `DATABASE_PATH=/var/data/privateinbox.sqlite`
 - `NODE_ENV=production`
 
