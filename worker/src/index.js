@@ -91,14 +91,20 @@ async function login(request, env) {
   const p = new URLSearchParams(body.text);
   if ([...p.keys()].length !== 1 || !p.has("password")) return json({ error: "Invalid login form" }, 400);
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const rate = await env.DB.prepare(
-    "INSERT INTO login_limits (ip, window_start, attempts) VALUES (?, unixepoch(), 1) " +
-    "ON CONFLICT(ip) DO UPDATE SET attempts = CASE WHEN login_limits.window_start < unixepoch()-900 " +
-    "THEN 1 ELSE login_limits.attempts+1 END, window_start = CASE WHEN login_limits.window_start < unixepoch()-900 " +
-    "THEN unixepoch() ELSE login_limits.window_start END RETURNING attempts"
-  ).bind(ip).first();
-  if ((rate && rate.attempts || 0) > 5) return json({ error: "Too many login attempts" }, 429);
-  if (!equal(p.get("password") || "", env.INBOX_PASSWORD)) return json({ error: "Invalid password" }, 401);
+  const current = await env.DB.prepare("SELECT attempts, window_start FROM login_limits WHERE ip=?").bind(ip).first();
+  if (current && current.window_start >= Math.floor(Date.now()/1000)-900 && current.attempts >= 5)
+    return json({ error: "Too many login attempts" }, 429);
+  if (!equal(p.get("password") || "", env.INBOX_PASSWORD)) {
+    await env.DB.prepare(
+      "INSERT INTO login_limits (ip,window_start,attempts) VALUES (?,unixepoch(),1) " +
+      "ON CONFLICT(ip) DO UPDATE SET attempts=CASE WHEN login_limits.window_start < unixepoch()-900 " +
+      "THEN 1 ELSE login_limits.attempts+1 END, window_start=CASE WHEN login_limits.window_start < unixepoch()-900 " +
+      "THEN unixepoch() ELSE login_limits.window_start END"
+    ).bind(ip).run();
+    await env.DB.prepare("DELETE FROM login_limits WHERE window_start < unixepoch()-86400").run();
+    return json({ error: "Invalid password" }, 401);
+  }
+  await env.DB.prepare("DELETE FROM login_limits WHERE ip=?").bind(ip).run();
   await env.DB.prepare("DELETE FROM login_limits WHERE window_start < unixepoch()-86400").run();
   const csrf = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const token = await sessionToken(csrf, env.SESSION_SECRET);
