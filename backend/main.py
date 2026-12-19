@@ -1,0 +1,144 @@
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import time
+from pathlib import Path
+from typing import Annotated
+
+import psycopg
+from fastapi import FastAPI, Form, Header, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from signalwire.core.security import validate_request
+
+DATABASE_URL = os.environ["DATABASE_URL"]
+INBOX_PASSWORD = os.environ["INBOX_PASSWORD"]
+SESSION_SECRET = os.environ["SESSION_SECRET"].encode()
+SIGNALWIRE_SIGNING_KEY = os.environ["SIGNALWIRE_SIGNING_KEY"]
+SIGNALWIRE_WEBHOOK_URL = os.environ["SIGNALWIRE_WEBHOOK_URL"]
+SESSION_SECONDS = 60 * 60 * 24 * 7
+SCHEMA = Path(__file__).with_name("schema.sql").read_text()
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[os.environ["APP_ORIGIN"]],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["Content-Type", "X-CSRF-Token"],
+)
+
+def db():
+    return psycopg.connect(DATABASE_URL)
+
+@app.on_event("startup")
+def initialize_database():
+    with db() as conn:
+        conn.execute(SCHEMA)
+
+def b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+def make_session(csrf: str) -> str:
+    payload = json.dumps({"exp": int(time.time()) + SESSION_SECONDS, "csrf": csrf},
+                         separators=(",", ":")).encode()
+    encoded = b64(payload)
+    signature = b64(hmac.new(SESSION_SECRET, encoded.encode(), hashlib.sha256).digest())
+    return encoded + "." + signature
+
+def read_session(token: str | None):
+    if not token or "." not in token:
+        raise HTTPException(401, "Authentication required")
+    encoded, supplied = token.rsplit(".", 1)
+    expected = b64(hmac.new(SESSION_SECRET, encoded.encode(), hashlib.sha256).digest())
+    if not hmac.compare_digest(supplied, expected):
+        raise HTTPException(401, "Invalid session")
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+    except Exception:
+        raise HTTPException(401, "Invalid session")
+    if payload.get("exp", 0) < time.time():
+        raise HTTPException(401, "Session expired")
+    return payload
+
+def require_auth(request: Request, csrf_header: str | None = None):
+    session = read_session(request.cookies.get("inbox_session"))
+    if request.method not in ("GET", "HEAD"):
+        csrf_cookie = request.cookies.get("inbox_csrf", "")
+        if not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
+            raise HTTPException(403, "CSRF check failed")
+        if not hmac.compare_digest(session["csrf"], csrf_cookie):
+            raise HTTPException(403, "CSRF check failed")
+    return session
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+@app.post("/api/login")
+def login(response: Response, password: Annotated[str, Form()]):
+    if not hmac.compare_digest(password, INBOX_PASSWORD):
+        raise HTTPException(401, "Invalid password")
+    csrf = secrets.token_urlsafe(32)
+    response.set_cookie("inbox_session", make_session(csrf), httponly=True,
+                        secure=True, samesite="strict", max_age=SESSION_SECONDS,
+                        path="/")
+    response.set_cookie("inbox_csrf", csrf, httponly=False, secure=True,
+                        samesite="strict", max_age=SESSION_SECONDS, path="/")
+    return {"authenticated": True}
+
+@app.post("/api/logout")
+def logout(request: Request, response: Response,
+           x_csrf_token: Annotated[str | None, Header()] = None):
+    require_auth(request, x_csrf_token)
+    response.delete_cookie("inbox_session", path="/")
+    response.delete_cookie("inbox_csrf", path="/")
+    return {"logged_out": True}
+
+@app.get("/api/messages")
+def messages(request: Request, limit: int = 100, before: int | None = None):
+    require_auth(request)
+    limit = max(1, min(limit, 200))
+    with db() as conn:
+        if before:
+            rows = conn.execute(
+                """SELECT id, provider_message_id, inbox_number, from_number, body, received_at
+                   FROM inbox_messages WHERE id < %s ORDER BY id DESC LIMIT %s""",
+                (before, limit)).fetchall()
+        else:
+            rows = conn.execute(
+                """SELECT id, provider_message_id, inbox_number, from_number, body, received_at
+                   FROM inbox_messages ORDER BY id DESC LIMIT %s""", (limit,)).fetchall()
+    return [{"id": r[0], "message_id": r[1], "to": r[2], "from": r[3],
+             "body": r[4], "received_at": r[5].isoformat()} for r in rows]
+
+@app.post("/webhooks/signalwire")
+async def signalwire_inbound(request: Request):
+    raw = (await request.body()).decode("utf-8")
+    form = await request.form()
+    signature = request.headers.get("x-signalwire-signature", "")
+    if not validate_request(SIGNALWIRE_SIGNING_KEY, signature,
+                            SIGNALWIRE_WEBHOOK_URL, dict(form)):
+        raise HTTPException(403, "Invalid provider signature")
+
+    message_id = str(form.get("MessageSid", "")).strip()
+    sender = str(form.get("From", "")).strip()
+    recipient = str(form.get("To", "")).strip()
+    body = str(form.get("Body", ""))
+    if not message_id or not sender or not recipient:
+        raise HTTPException(400, "Missing required message fields")
+
+    with db() as conn:
+        owned = conn.execute(
+            "SELECT 1 FROM inbox_numbers WHERE phone_number = %s", (recipient,)
+        ).fetchone()
+        if not owned:
+            raise HTTPException(404, "Number is not registered in this inbox")
+        conn.execute(
+            """INSERT INTO inbox_messages
+               (provider_message_id, inbox_number, from_number, body)
+               VALUES (%s, %s, %s, %s) ON CONFLICT (provider_message_id) DO NOTHING""",
+            (message_id, recipient, sender, body))
+    return Response(status_code=200)
