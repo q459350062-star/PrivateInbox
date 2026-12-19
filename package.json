@@ -1,14 +1,14 @@
 {
-  "name": "twilio-frontend",
+  "name": "privateinbox",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "prettier": "prettier . --write"
+    "start": "node server/index.js"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
@@ -19,7 +19,9 @@
     "@mui/material": "^7.3.9",
     "axios": "^1.12.1",
     "better-auth": "^1.4.4",
+    "better-sqlite3": "^11.10.0",
     "chart.js": "^4.5.0",
+    "express": "^4.21.2",
     "libphonenumber-js": "^1.12.9",
     "oidc-client-ts": "^3.3.0",
     "papaparse": "^5.5.3",
@@ -35,6 +37,8 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.31.0",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/express": "^5.0.3",
     "@types/node": "^22.13.13",
     "@types/papaparse": "^5.3.16",
     "@types/react": "^19.0.10",
@@ -50,5 +54,5 @@
     "typescript-eslint": "^8.37.0",
     "vite": "^6.3.6"
   },
-  "packageManager": "pnpm@9.15.4+sha512.b2dc20e2fc72b3e18848459b37359a32064663e5627a51e4c74b2c29dd8e8e0491483c3abb40789cfd578bf362fb6ba8261b05f0387d76792ed6e23ea3b1b6a0"
+  "packageManager": "pnpm@9.15.4"
 }
