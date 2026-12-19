@@ -338,5 +338,7 @@ test("authenticated diagnostics reports configuration without claiming number el
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.equal(result.webhook_configured, true);
-  assert.deepEqual(result.numbers, []);
+  assert.equal(result.numbers.length, 1);
+  assert.equal(result.numbers[0].phone_number, "••••4567");
+  assert.equal(result.numbers[0].platform_eligibility, "unknown");
 });
