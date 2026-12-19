@@ -66,6 +66,7 @@ function hashSession(token) {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 function makeSession() {
+  db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(Date.now());
   const token = crypto.randomBytes(32).toString("hex");
   db.prepare("INSERT INTO sessions (token_hash, expires_at) VALUES (?, ?)").run(hashSession(token), Date.now() + 7 * 24 * 60 * 60 * 1000);
   return token;
