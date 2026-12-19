@@ -1,3 +1,4 @@
+import { detectPlatform, extractVerificationCode } from "/assets/message-utils.js";
 const $ = (id) => document.getElementById(id);
 let allMessages = [];
 const cookie = (name) => document.cookie.split("; ").find(x => x.startsWith(name + "="))?.split("=").slice(1).join("=") || "";
@@ -14,7 +15,7 @@ function showLogin(){ $("login-panel").classList.remove("hidden"); $("inbox-pane
 function showInbox(){ $("login-panel").classList.add("hidden"); $("inbox-panel").classList.remove("hidden"); $("refresh").classList.remove("hidden"); }
 function render(){
   const q=$("search").value.trim().toLowerCase();
-  const rows=allMessages.filter(m=>[m.to,m.from,m.body].join(" ").toLowerCase().includes(q));
+  const rows=allMessages.filter(m=>[m.to,m.from,m.body,detectPlatform(m)].join(" ").toLowerCase().includes(q));
   $("messages").replaceChildren();
   if(!rows.length){const e=document.createElement("div");e.className="empty";e.textContent=allMessages.length?"没有匹配短信":"暂无短信";$("messages").append(e);return;}
   for(const m of rows){
@@ -24,11 +25,20 @@ function render(){
     const time=document.createElement("time");time.textContent=new Date(m.received_at).toLocaleString();
     top.append(sender,time);
     const dest=document.createElement("div");dest.className="muted";dest.textContent="收件号码 "+String(m.to ?? "");
+    const platform=document.createElement("div");platform.className="platform-tag";platform.textContent="平台识别："+detectPlatform(m);
     const body=document.createElement("p");body.className="message-body";body.textContent=String(m.body ?? "");
     const actions=document.createElement("div");actions.className="message-actions";
-    const match=String(m.body).match(/(?:^|\D)(\d{4,8})(?:\D|$)/);
-    if(match){const otp=document.createElement("span");otp.className="otp";otp.textContent=match[1];const copy=document.createElement("button");copy.textContent="复制验证码";copy.addEventListener("click",async()=>{await navigator.clipboard.writeText(match[1]);copy.textContent="已复制";});actions.append(otp,copy);}
-    card.append(top,dest,body,actions);$("messages").append(card);
+    const code=extractVerificationCode(m.body);
+    if(code){
+      const otp=document.createElement("span");otp.className="otp";otp.textContent=code;
+      const copy=document.createElement("button");copy.textContent="复制验证码";
+      copy.addEventListener("click",async()=>{
+        try{await navigator.clipboard.writeText(code);copy.textContent="已复制";}
+        catch{copy.textContent="复制失败";copy.title="请检查浏览器剪贴板权限";}
+      });
+      actions.append(otp,copy);
+    }
+    card.append(top,dest,platform,body,actions);$("messages").append(card);
   }
 }
 async function load(){
