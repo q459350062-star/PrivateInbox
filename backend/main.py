@@ -15,7 +15,6 @@ import psycopg
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
-from fastapi.middleware.cors import CORSMiddleware
 from signalwire.core.security import validate_request
 
 DATABASE_URL = os.environ["DATABASE_URL"]
@@ -40,14 +39,6 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=Path(__file__).with_name("static")), name="assets")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[os.environ["APP_ORIGIN"]],
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "DELETE"],
-    allow_headers=["Content-Type", "X-CSRF-Token"],
-)
-
 def db():
     return psycopg.connect(DATABASE_URL)
 
