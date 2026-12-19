@@ -35,7 +35,6 @@ jobs:
       SESSION_SECRET: "test-session-secret-0123456789abcdef"
       SIGNALWIRE_SIGNING_KEY: test-signing-key
       SIGNALWIRE_WEBHOOK_URL: https://example.test/webhooks/signalwire
-      APP_ORIGIN: https://example.test
     defaults:
       run:
         working-directory: backend
@@ -54,5 +53,4 @@ jobs:
           SESSION_SECRET: "test-session-secret-0123456789abcdef"
           SIGNALWIRE_SIGNING_KEY: test-signing-key
           SIGNALWIRE_WEBHOOK_URL: https://example.test/webhooks/signalwire
-          APP_ORIGIN: https://example.test
         run: python -c "import main; print('PrivateInbox API import OK')"
