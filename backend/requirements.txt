@@ -2,4 +2,4 @@ fastapi==0.115.12
 uvicorn[standard]==0.34.2
 psycopg[binary]==3.2.9
 python-multipart==0.0.20
-signalwire==2.1.0
+signalwire-sdk==3.18.4
