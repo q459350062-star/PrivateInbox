@@ -22,7 +22,7 @@ separate provider charges; the website does not generate a phone number.
 4. Add Worker secrets: INBOX_PASSWORD (16+ characters),
    SESSION_SECRET (32+ random bytes as text), SIGNALWIRE_SIGNING_KEY.
 5. Set SIGNALWIRE_WEBHOOK_URL to the exact public webhook URL.
-6. Copy backend/static/index.html, style.css and app.js into worker/public/.
+6. The mobile UI is already included in worker/public/.
 7. Deploy with: wrangler deploy
 8. Add only a number you own and have verified can receive SMS:
    INSERT INTO inbox_numbers (phone_number,label) VALUES ('+1YOURNUMBER','Primary');
