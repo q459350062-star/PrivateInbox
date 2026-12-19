@@ -5,7 +5,6 @@ os.environ.setdefault("INBOX_PASSWORD", "test-password-long-enough")
 os.environ.setdefault("SESSION_SECRET", "test-session-secret-0123456789abcdef")
 os.environ.setdefault("SIGNALWIRE_SIGNING_KEY", "test-signing-key")
 os.environ.setdefault("SIGNALWIRE_WEBHOOK_URL", "https://example.test/webhooks/signalwire")
-os.environ.setdefault("APP_ORIGIN", "https://example.test")
 
 import pytest
 from fastapi.testclient import TestClient

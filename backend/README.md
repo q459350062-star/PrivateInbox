@@ -18,8 +18,8 @@ Set the service root directory to `backend`.
 - `SESSION_SECRET`: at least 32 random bytes, encoded as a string.
 - `SIGNALWIRE_SIGNING_KEY`: Project Signing Key from SignalWire API Credentials.
 - `SIGNALWIRE_WEBHOOK_URL`: exact public URL configured for inbound SMS.
-- `APP_ORIGIN`: exact HTTPS origin of this web service, without a trailing slash.
 
+The app and API use the same origin; no cross-origin browser access is enabled.
 The app is served at `/`; API routes are under `/api`. The webhook endpoint is
 `/webhooks/signalwire`. Keep this service private to your own use and do not
 enable public signup.
