@@ -1,60 +1,41 @@
-# Twilio Frontend
+# PrivateInbox
 
-A clean frontend-only webapp to send & receive SMS messages via Twilio.  
-You can use the hosted version of this app here: https://dashboard.pokulabs.com
+A private, mobile-friendly SMS inbox project based on the open-source
+[Twilio Frontend](https://github.com/pokulabs/twilio-frontend).
 
-## Features
+> **Status: security migration in progress.** The inherited frontend currently
+> calls Twilio directly from the browser with account credentials. Do not deploy
+> it with real credentials until the backend proxy migration is complete.
 
-- View chat history
-- Respond to messages
-- Draft new messages
-- Receive messages dynamically via polling
-- New message notifications
-- Support for multiple Twilio phone numbers
-- PWA (mobile and desktop installable standalone app)
-    - `Desktop/mobile`: [MDN article on installing PWAs][InstallingPWAs]
-    - `iOS`: use Safari to navigate to the [hosted site][HostedSite]. Tap share icon, "Add to Home Screen".
-    - `Android`: use Chrome to navigate to [hosted site][HostedSite]. Tap three-dot menu, "Add to Home Screen".
+## Project goals
 
-## Prerequisites
+- A personal inbox with a clean interface that works well on iPhone Safari.
+- Keep all provider credentials on the server; never expose them to browser code.
+- Use a provider adapter so an SMS provider can be selected later.
+- Protect inbox access with private, single-user authentication.
+- Validate inbound webhooks and avoid logging message bodies or verification codes.
 
-- Twilio account
-- At least one Twilio phone number approved to send & receive SMS (A2P)
+## Current status
 
-## Usage
+- [x] Source copied into the `PrivateInbox` repository.
+- [x] Security audit identified browser-side provider credential usage.
+- [ ] Replace direct browser-to-provider calls with authenticated server API routes.
+- [ ] Add verified inbound webhook handling.
+- [ ] Add private single-user authentication and persistent storage.
+- [ ] Add automated tests and deployment configuration.
+- [ ] Select and verify an SMS provider that supports inbound SMS for the desired number.
 
-Enter your Twilio account `SID` and `AuthToken` to get started. The `Messages` tab will become enabled for you to access Twilio SMS sending & receiving in a familiar chat interface.
+## Important
 
-## Screenshots
+The repository is a software project, not a phone-number provider. It does not
+include a phone number or guarantee that any platform will accept a virtual/VoIP
+number. No provider credentials or phone numbers should be committed to Git.
 
-Login in  
-<img src='src/assets/img1.png' width='75%'>
+See [docs/SECURITY-ARCHITECTURE.md](docs/SECURITY-ARCHITECTURE.md) for the
+migration plan.
 
-Messages  
-<img src='src/assets/img2.png' width='75%'>
+## Attribution
 
-Mobile  
-<img src='src/assets/img3.png' width='30%'>
-
-## Development
-
-```
-$ pnpm install
-$ pnpm run dev
-# Access dev version on http://localhost:5173
-```
-
-## Deploy
-
-You can deploy to Netlify using this button:  
-[![Deploy to Netlify](https://www.netlify.com/img/deploy/button.svg)](https://app.netlify.com/start/deploy?repository=https://github.com/pokulabs/twilio-frontend)
-
-Or serve the `dist/` directory on your favorite static site host.
-
-```
-# Build for production into dist/
-$ pnpm run build
-```
-
-[HostedSite]: https://dashboard.pokulabs.com/
-[InstallingPWAs]: https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Installing#installing_pwas
+The initial interface and application source are derived from
+[pokulabs/twilio-frontend](https://github.com/pokulabs/twilio-frontend).
+The upstream project is MIT-licensed; see [LICENSE](LICENSE).
