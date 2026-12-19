@@ -40,6 +40,10 @@ db.exec(`
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(created_at DESC);
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    expires_at INTEGER NOT NULL
+  );
 `);
 
 function encryptMessage(plainText) {
@@ -55,23 +59,27 @@ function decryptMessage(value) {
   decipher.setAuthTag(Buffer.from(tagText, "base64"));
   return Buffer.concat([decipher.update(Buffer.from(dataText, "base64")), decipher.final()]).toString("utf8");
 }
-function sign(value) {
-  return crypto.createHmac("sha256", SESSION_SECRET).update(value).digest("hex");
+function readSessionToken(req) {
+  return (req.headers.cookie || "").split(";").map(v => v.trim()).find(v => v.startsWith("pi_session="))?.slice(11) || "";
+}
+function hashSession(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
 }
 function makeSession() {
-  const stamp = String(Date.now());
-  return stamp + "." + sign(stamp);
+  const token = crypto.randomBytes(32).toString("hex");
+  db.prepare("INSERT INTO sessions (token_hash, expires_at) VALUES (?, ?)").run(hashSession(token), Date.now() + 7 * 24 * 60 * 60 * 1000);
+  return token;
 }
 function validSession(req) {
-  const raw = (req.headers.cookie || "").split(";").map(v => v.trim()).find(v => v.startsWith("pi_session="))?.slice(11);
-  if (!raw) return false;
-  const [stamp, signature] = raw.split(".");
-  if (!stamp || !signature || !/^\d+$/.test(stamp)) return false;
-  if (Date.now() - Number(stamp) > 7 * 24 * 60 * 60 * 1000 || Number(stamp) > Date.now() + 60000) return false;
-  const expected = sign(stamp);
-  const a = Buffer.from(signature);
-  const b = Buffer.from(expected);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  const token = readSessionToken(req);
+  if (!/^[a-f0-9]{64}$/.test(token)) return false;
+  const row = db.prepare("SELECT expires_at FROM sessions WHERE token_hash = ?").get(hashSession(token));
+  if (!row) return false;
+  if (row.expires_at <= Date.now()) {
+    db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hashSession(token));
+    return false;
+  }
+  return true;
 }
 function requireAuth(req, res, next) {
   if (!validSession(req)) return res.status(401).json({ error: "Please sign in again." });
@@ -143,6 +151,8 @@ app.get("/api/me", (req, res) => {
   res.json({ authenticated: validSession(req), phoneNumber: FROM || null });
 });
 app.post("/api/logout", requireSameSiteAction, (req, res) => {
+  const token = readSessionToken(req);
+  if (/^[a-f0-9]{64}$/.test(token)) db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hashSession(token));
   res.clearCookie("pi_session", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/" });
   res.json({ ok: true });
 });
