@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 
 export function createTwilioProvider({ accountSid, authToken, fromNumber, webhookUrl }) {
-  const configured = Boolean(accountSid && authToken && fromNumber);
+  const configured = Boolean(accountSid && authToken && fromNumber && webhookUrl);
 
   function verifyWebhook(params, suppliedSignature) {
     if (!authToken || !webhookUrl || !suppliedSignature) return false;
