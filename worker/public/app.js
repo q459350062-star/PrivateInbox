@@ -53,6 +53,7 @@ function renderDiagnostics(data){
     const unknown=document.createElement("div");unknown.className="diagnostic-note";unknown.textContent="运营商状态、号码类型、平台资格：未知（未独立验证）";
     card.append(title,state,count,last,unknown);root.append(card);
   }
+  const hook=document.createElement("p");hook.className="muted";hook.textContent=data.webhook_configured?"短信回调：已配置（不代表号码投递成功）":"短信回调：未配置";root.append(hook);
   const checked=document.createElement("p");checked.className="muted";checked.textContent="检测时间："+new Date(data.checked_at).toLocaleString();root.append(checked);
 }
 async function load(){
