@@ -61,7 +61,7 @@ does not promise acceptance by TikTok or any other service.
 ## Remaining work
 
 - CI verifies the frontend build, server syntax, login, access control, and logout revocation.
-- Add dedicated automated message-encryption tests.
+- CI also tests AES-GCM round trips, wrong-key rejection, and legacy plaintext compatibility.
 - Add provider abstraction before supporting another SMS vendor.
 - Add a verified provider integration and test inbound/outbound SMS.
 - Review backup/restore and operational monitoring before production use.
