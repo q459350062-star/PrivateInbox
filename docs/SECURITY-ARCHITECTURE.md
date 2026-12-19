@@ -48,7 +48,8 @@ Git commits, screenshots, or application logs.
 
 ## Provider status and limitations
 
-The current provider adapter is Twilio-only. No provider credentials or number
+The current server-side SMS integration calls Twilio directly; a provider
+adapter abstraction is still future work. No provider credentials or number
 are configured. The earlier SignalWire number setup showed incoming SMS
 disabled, so it is not a usable integration. Do not purchase or configure a
 number until inbound SMS, recurring price, exact-number selection, and mainland
