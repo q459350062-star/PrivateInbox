@@ -70,3 +70,14 @@ country/region policy, and platform-specific eligibility are outside this websit
 control. The inbox must not claim that a number is "platform-safe" based only on
 successful webhook delivery. Test ordinary inbound SMS from a separate phone and
 confirm each platform's eligibility independently.
+
+## Number health diagnostics
+
+The authenticated GET /api/diagnostics endpoint reports only evidence
+available to this inbox. A successful stored inbound message is evidence that
+inbound SMS was observed for that number; it is not a guarantee of future
+delivery. With no stored message, SMS capability is reported as unknown,
+not disabled. Provider status, number type (mobile/VoIP/landline), and
+third-party platform eligibility remain unknown unless independently
+verified by the provider or platform. A healthy Worker endpoint does not prove
+that a phone number can receive SMS. No verification messages are triggered.

@@ -171,3 +171,40 @@ test("responses include baseline browser security headers", async () => {
   assert.equal(response.headers.get("x-frame-options"), "DENY");
   assert.match(response.headers.get("content-security-policy"), /default-src 'self'/);
 });
+
+test("diagnostics API requires an authenticated session", async () => {
+  const response = await worker.fetch(new Request("https://inbox.example/api/diagnostics"), env());
+  assert.equal(response.status, 401);
+});
+
+test("webhook rejects missing message fields after signature validation", async () => {
+  const bindings = env();
+  const params = new URLSearchParams({ MessageSid: "SM-missing", To: "+15551234567", From: "+15557654321" });
+  const entries = [...params.entries()].sort((a,b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  const signature = createHmac("sha1", bindings.SIGNALWIRE_SIGNING_KEY)
+    .update(bindings.SIGNALWIRE_WEBHOOK_URL + entries.map(([k,v]) => k+v).join("")).digest("base64");
+  const response = await worker.fetch(new Request(bindings.SIGNALWIRE_WEBHOOK_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-signalwire-signature": signature },
+    body: params.toString()
+  }), bindings);
+  assert.equal(response.status, 400);
+  assert.equal(bindings.DB.state.inserted.length, 0);
+});
+
+test("webhook rejects a signed message for an unregistered number", async () => {
+  const bindings = env();
+  const params = new URLSearchParams({
+    MessageSid: "SM-unregistered", To: "+15550000000", From: "+15557654321", Body: "Test"
+  });
+  const entries = [...params.entries()].sort((a,b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  const signature = createHmac("sha1", bindings.SIGNALWIRE_SIGNING_KEY)
+    .update(bindings.SIGNALWIRE_WEBHOOK_URL + entries.map(([k,v]) => k+v).join("")).digest("base64");
+  const response = await worker.fetch(new Request(bindings.SIGNALWIRE_WEBHOOK_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-signalwire-signature": signature },
+    body: params.toString()
+  }), bindings);
+  assert.equal(response.status, 403);
+  assert.equal(bindings.DB.state.inserted.length, 0);
+});
