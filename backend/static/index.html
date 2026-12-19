@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101827">
+  <title>PrivateInbox</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header><div><p class="eyebrow">PRIVATE SMS</p><h1>PrivateInbox</h1></div><button id="refresh" class="secondary hidden">刷新</button></header>
+    <section id="login-panel" class="panel">
+      <h2>私有短信收件箱</h2>
+      <p>登录后查看已登记号码收到的短信。</p>
+      <form id="login-form"><label for="password">收件箱密码</label><input id="password" type="password" autocomplete="current-password" required><button type="submit">登录</button></form>
+      <p id="login-error" class="error" role="status"></p>
+    </section>
+    <section id="inbox-panel" class="hidden">
+      <div class="toolbar"><input id="search" type="search" placeholder="搜索号码、发件人或短信内容"><button id="logout" class="secondary">退出</button></div>
+      <div id="numbers" class="numbers"></div>
+      <div id="status" class="muted" role="status"></div>
+      <div id="messages" class="messages"></div>
+    </section>
+    <footer>仅供本人号码使用 · 短信内容属于敏感信息</footer>
+  </main>
+</body>
+</html>
