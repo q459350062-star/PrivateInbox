@@ -342,3 +342,4 @@ test("authenticated diagnostics reports configuration without claiming number el
   assert.equal(result.numbers[0].phone_number, "••••4567");
   assert.equal(result.numbers[0].platform_eligibility, "unknown");
 });
+
