@@ -184,7 +184,7 @@ app.post("/webhooks/twilio/sms", (req, res) => {
   const to = String(req.body?.To || "");
   const body = String(req.body?.Body || "");
   const sid = String(req.body?.MessageSid || req.body?.SmsSid || "");
-  if (!normalizePhone(from) || !normalizePhone(to) || !sid || body.length > 5000) return res.status(400).send("Invalid message");
+  if (!normalizePhone(from) || !normalizePhone(to) || to !== FROM || !sid || body.length > 5000) return res.status(400).send("Invalid message");
   db.prepare(`INSERT OR IGNORE INTO messages
     (id, provider_sid, from_number, to_number, body, direction, status, created_at)
     VALUES (?, ?, ?, ?, ?, 'inbound', 'received', ?)`)
