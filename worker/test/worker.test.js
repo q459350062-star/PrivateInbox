@@ -28,7 +28,7 @@ function makeDb() {
             state.login.set(values[0], old ? { attempts: old.attempts + 1, window_start: old.window_start } : { attempts: 1, window_start: Math.floor(Date.now()/1000) });
           }
           if (sql.includes("DELETE FROM login_limits WHERE ip")) state.login.delete(values[0]);
-          if (sql.includes("INSERT INTO inbox_messages")) state.inserted.push(values);
+          if (sql.includes("INSERT INTO inbox_messages") && !state.inserted.some(row => row[0] === values[0])) state.inserted.push(values);
           return { success: true };
         }
       };
@@ -102,4 +102,39 @@ test("webhook validates provider signature and stores registered number", async 
   assert.equal(response.status, 200);
   assert.equal(bindings.DB.state.inserted.length, 1);
   assert.equal(bindings.DB.state.inserted[0][0], "SM-test-2");
+});
+
+test("repeated form fields are included in signature in original duplicate order", async () => {
+  const bindings = env();
+  const body = "MessageSid=SM-repeat&To=%2B15551234567&From=%2B15557654321&Body=first&Body=second";
+  const form = new URLSearchParams(body);
+  const entries = [...form.entries()].sort((a,b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  const signature = createHmac("sha1", bindings.SIGNALWIRE_SIGNING_KEY)
+    .update(bindings.SIGNALWIRE_WEBHOOK_URL + entries.map(([k,v]) => k+v).join("")).digest("base64");
+  const response = await worker.fetch(new Request(bindings.SIGNALWIRE_WEBHOOK_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-signalwire-signature": signature },
+    body
+  }), bindings);
+  assert.equal(response.status, 200);
+  assert.equal(bindings.DB.state.inserted.length, 1);
+  assert.equal(bindings.DB.state.inserted[0][3], "first");
+});
+
+test("replayed MessageSid does not create a second stored message", async () => {
+  const bindings = env();
+  const params = new URLSearchParams({
+    MessageSid: "SM-replay", To: "+15551234567", From: "+15557654321", Body: "Code 777888"
+  });
+  const entries = [...params.entries()].sort((a,b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  const signature = createHmac("sha1", bindings.SIGNALWIRE_SIGNING_KEY)
+    .update(bindings.SIGNALWIRE_WEBHOOK_URL + entries.map(([k,v]) => k+v).join("")).digest("base64");
+  const makeRequest = () => new Request(bindings.SIGNALWIRE_WEBHOOK_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-signalwire-signature": signature },
+    body: params.toString()
+  });
+  assert.equal((await worker.fetch(makeRequest(), bindings)).status, 200);
+  assert.equal((await worker.fetch(makeRequest(), bindings)).status, 200);
+  assert.equal(bindings.DB.state.inserted.length, 1);
 });
