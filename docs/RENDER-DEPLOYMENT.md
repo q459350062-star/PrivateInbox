@@ -7,7 +7,7 @@ No Render service or paid resource is created by this repository change.
 - Runtime: Node.js 22
 - Build command: `npm install && npm run build`
 - Start command: `npm start`
-- Health check path: `/api/me`
+- Health check path: `/healthz`
 - Use a single instance for the current SQLite database and in-memory rate limits.
 - Attach a persistent disk mounted at `/var/data`.
 
