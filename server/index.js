@@ -146,11 +146,11 @@ app.post("/api/login", requireSameSiteAction, (req, res) => {
     httpOnly: true, secure: process.env.NODE_ENV === "production",
     sameSite: "strict", path: "/", maxAge: 7 * 24 * 60 * 60 * 1000,
   });
-  res.json({ authenticated: true, phoneNumber: FROM || null });
+  res.json({ authenticated: true, phoneNumber: FROM || null, providerConfigured: twilioConfigured() });
 });
 
 app.get("/api/me", (req, res) => {
-  res.json({ authenticated: validSession(req), phoneNumber: FROM || null });
+  res.json({ authenticated: validSession(req), phoneNumber: FROM || null, providerConfigured: twilioConfigured() });
 });
 app.post("/api/logout", requireSameSiteAction, (req, res) => {
   const token = readSessionToken(req);
