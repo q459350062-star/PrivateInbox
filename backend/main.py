@@ -11,6 +11,8 @@ from typing import Annotated
 
 import psycopg
 from fastapi import FastAPI, Form, Header, HTTPException, Request, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from signalwire.core.security import validate_request
 
@@ -27,6 +29,7 @@ if len(SESSION_SECRET) < 32:
     raise RuntimeError("SESSION_SECRET must contain at least 32 bytes")
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.mount("/assets", StaticFiles(directory=Path(__file__).with_name("static")), name="assets")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[os.environ["APP_ORIGIN"]],
@@ -77,6 +80,10 @@ def require_auth(request: Request, csrf_header: str | None = None):
         if not hmac.compare_digest(session["csrf"], csrf_cookie):
             raise HTTPException(403, "CSRF check failed")
     return session
+
+@app.get("/")
+def home():
+    return FileResponse(Path(__file__).with_name("static") / "index.html")
 
 @app.get("/health")
 def health():
