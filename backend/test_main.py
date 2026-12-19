@@ -65,3 +65,9 @@ def test_session_signature_detects_tampering():
         assert exc.status_code == 401
     else:
         raise AssertionError("Tampered session token was accepted")
+
+
+def test_private_api_responses_are_not_cached():
+    response = client.get("/api/session")
+    assert response.headers.get("cache-control") == "no-store"
+    assert response.headers.get("x-frame-options") == "DENY"
