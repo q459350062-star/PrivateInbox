@@ -101,6 +101,15 @@ app.use((req, res, next) => {
   next();
 });
 
+app.get("/healthz", (req, res) => {
+  try {
+    db.prepare("SELECT 1").get();
+    res.json({ status: "ok" });
+  } catch {
+    res.status(503).json({ status: "unavailable" });
+  }
+});
+
 app.use("/api", express.json({ limit: "20kb", type: "application/json" }));
 app.use("/webhooks/twilio/sms", express.urlencoded({ extended: false, limit: "20kb" }));
 
