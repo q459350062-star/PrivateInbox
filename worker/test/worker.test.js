@@ -257,3 +257,21 @@ test("login rejects lookalike form content types", async () => {
   }), env());
   assert.equal(response.status, 415);
 });
+
+
+test("authenticated diagnostics reports configuration without claiming number eligibility", async () => {
+  const bindings = env();
+  const login = await worker.fetch(new Request("https://inbox.example/api/login", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "192.0.2.77" },
+    body: "password=correct-horse-battery-staple"
+  }), bindings);
+  const cookies = login.headers.getSetCookie().map(value => value.split(";", 1)[0]).join("; ");
+  const response = await worker.fetch(new Request("https://inbox.example/api/diagnostics", {
+    headers: { cookie: cookies }
+  }), bindings);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.webhook_configured, true);
+  assert.deepEqual(result.numbers, []);
+});
