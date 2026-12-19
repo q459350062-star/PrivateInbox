@@ -13,6 +13,7 @@ app.set("trust proxy", 1);
 const PORT = Number(process.env.PORT || 3000);
 const PASSWORD = process.env.INBOX_PASSWORD || "";
 const SESSION_SECRET = process.env.SESSION_SECRET || "";
+const MESSAGE_KEY = SESSION_SECRET ? Buffer.from(crypto.hkdfSync("sha256", Buffer.from(SESSION_SECRET), Buffer.alloc(0), Buffer.from("PrivateInbox message encryption v1"), 32)) : null;
 const SID = process.env.TWILIO_ACCOUNT_SID || "";
 const TOKEN = process.env.TWILIO_AUTH_TOKEN || "";
 const FROM = process.env.TWILIO_FROM_NUMBER || "";
@@ -41,6 +42,19 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(created_at DESC);
 `);
 
+function encryptMessage(plainText) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", MESSAGE_KEY, iv);
+  const encrypted = Buffer.concat([cipher.update(plainText, "utf8"), cipher.final()]);
+  return ["v1", iv.toString("base64"), cipher.getAuthTag().toString("base64"), encrypted.toString("base64")].join(".");
+}
+function decryptMessage(value) {
+  if (!value.startsWith("v1.")) return value;
+  const [, ivText, tagText, dataText] = value.split(".");
+  const decipher = crypto.createDecipheriv("aes-256-gcm", MESSAGE_KEY, Buffer.from(ivText, "base64"));
+  decipher.setAuthTag(Buffer.from(tagText, "base64"));
+  return Buffer.concat([decipher.update(Buffer.from(dataText, "base64")), decipher.final()]).toString("utf8");
+}
 function sign(value) {
   return crypto.createHmac("sha256", SESSION_SECRET).update(value).digest("hex");
 }
@@ -136,7 +150,7 @@ app.get("/api/messages", requireAuth, (req, res) => {
   const rows = db.prepare(`SELECT id, provider_sid AS providerSid, from_number AS fromNumber,
     to_number AS toNumber, body, direction, status, created_at AS createdAt
     FROM messages ORDER BY created_at DESC LIMIT 300`).all();
-  res.json({ messages: rows });
+  res.json({ messages: rows.map(row => ({ ...row, body: decryptMessage(row.body) })) });
 });
 app.post("/api/send", requireAuth, requireSameSiteAction, async (req, res) => {
   const ip = req.ip || "unknown";
@@ -168,7 +182,7 @@ app.post("/api/send", requireAuth, requireSameSiteAction, async (req, res) => {
     db.prepare(`INSERT OR IGNORE INTO messages
       (id, provider_sid, from_number, to_number, body, direction, status, created_at)
       VALUES (?, ?, ?, ?, ?, 'outbound', ?, ?)`)
-      .run(data.sid || crypto.randomUUID(), data.sid || null, FROM, to, body, data.status || "queued", now);
+      .run(data.sid || crypto.randomUUID(), data.sid || null, FROM, to, encryptMessage(body), data.status || "queued", now);
     res.json({ ok: true });
   } catch {
     res.status(502).json({ error: "Could not reach the SMS provider." });
@@ -185,7 +199,7 @@ app.post("/webhooks/twilio/sms", (req, res) => {
   db.prepare(`INSERT OR IGNORE INTO messages
     (id, provider_sid, from_number, to_number, body, direction, status, created_at)
     VALUES (?, ?, ?, ?, ?, 'inbound', 'received', ?)`)
-    .run(sid, sid, from, to, body, new Date().toISOString());
+    .run(sid, sid, from, to, encryptMessage(body), new Date().toISOString());
   res.type("text/xml").send("<Response></Response>");
 });
 
