@@ -28,6 +28,33 @@ function equal(a, b) {
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
+function encryptionKey(env) {
+  const hex = env.MESSAGE_ENCRYPTION_KEY_HEX;
+  if (typeof hex !== "string" || !/^[a-f0-9]{64}$/i.test(hex)) return null;
+  return Uint8Array.from(hex.match(/.{2}/g), byte => parseInt(byte, 16));
+}
+async function encryptMessage(plainText, env) {
+  const raw = encryptionKey(env);
+  if (!raw) throw new Error("Message encryption is not configured");
+  const key = await crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = new Uint8Array(await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv }, key, new TextEncoder().encode(plainText)
+  ));
+  return "v1." + b64url(iv) + "." + b64url(encrypted);
+}
+async function decryptMessage(value, env) {
+  const raw = encryptionKey(env);
+  if (!raw || typeof value !== "string" || !value.startsWith("v1."))
+    throw new Error("Encrypted message or key unavailable");
+  const parts = value.split(".");
+  if (parts.length !== 3) throw new Error("Invalid encrypted message");
+  const key = await crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["decrypt"]);
+  const plain = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: decode64url(parts[1]) }, key, decode64url(parts[2])
+  );
+  return new TextDecoder("utf-8", { fatal: true }).decode(plain);
+}
 function getCookies(request) {
   const out = {};
   for (const p of (request.headers.get("cookie") || "").split(";")) {
@@ -131,8 +158,9 @@ async function verifySignalWire(request, env, form) {
 }
 async function webhook(request, env) {
   if (typeof env.SIGNALWIRE_SIGNING_KEY !== "string" || !env.SIGNALWIRE_SIGNING_KEY ||
-      typeof env.SIGNALWIRE_WEBHOOK_URL !== "string" || !env.SIGNALWIRE_WEBHOOK_URL)
-    return json({ error: "Webhook is not configured" }, 503);
+      typeof env.SIGNALWIRE_WEBHOOK_URL !== "string" || !env.SIGNALWIRE_WEBHOOK_URL ||
+      !encryptionKey(env))
+    return json({ error: "Webhook or message encryption is not configured" }, 503);
   const body = await readBody(request, MAX_WEBHOOK_BODY, "application/x-www-form-urlencoded");
   if (body.error) return body.error;
   const form = new URLSearchParams(body.text);
@@ -146,8 +174,9 @@ async function webhook(request, env) {
   if (!id || !to || !from || !text) return json({ error: "Missing message fields" }, 400);
   const number = await env.DB.prepare("SELECT phone_number FROM inbox_numbers WHERE phone_number=?").bind(to).first();
   if (!number) return json({ error: "Unregistered destination number" }, 403);
+  const encryptedBody = await encryptMessage(text, env);
   await env.DB.prepare("INSERT INTO inbox_messages (provider_message_id,inbox_number,from_number,body) " +
-    "VALUES (?,?,?,?) ON CONFLICT(provider_message_id) DO NOTHING").bind(id,to,from,text).run();
+    "VALUES (?,?,?,?) ON CONFLICT(provider_message_id) DO NOTHING").bind(id,to,from,encryptedBody).run();
   return new Response("OK", { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } });
 }
 async function route(request, env) {
@@ -195,7 +224,14 @@ async function route(request, env) {
       ? env.DB.prepare(sql + "WHERE id < ? ORDER BY id DESC LIMIT ?").bind(before,limit)
       : env.DB.prepare(sql + "ORDER BY id DESC LIMIT ?").bind(limit);
     const r = await stmt.all();
-    return json(r.results);
+    try {
+      const messages = await Promise.all(r.results.map(async row => ({
+        ...row, body: await decryptMessage(row.body, env)
+      })));
+      return json(messages);
+    } catch {
+      return json({ error: "Message decryption unavailable; legacy plaintext requires migration" }, 503);
+    }
   }
   if (request.method === "POST" && path === "/api/logout") {
     const e = await auth(request, env, true); if (e) return e;
