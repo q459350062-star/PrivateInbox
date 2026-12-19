@@ -114,7 +114,7 @@ async function login(request, env) {
   return json({ authenticated: true }, 200, headers);
 }
 async function verifySignalWire(request, env, form) {
-  const signature = request.headers.get("x-signalwire-signature") || "";
+  const signature = request.headers.get("x-signalwire-signature") || request.headers.get("x-twilio-signature") || "";
   if (!signature) return false;
   const entries = [...form.entries()].sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
   const data = entries.map(([k, v]) => k + v).join("");
@@ -155,7 +155,6 @@ async function route(request, env) {
   }
   if (request.method === "GET" && path === "/api/messages") {
     const e = await auth(request, env); if (e) return e;
-    await env.DB.prepare("DELETE FROM inbox_messages WHERE received_at < datetime('now','-30 days')").run();
     const n = Number(url.searchParams.get("limit") || 100);
     const limit = Math.max(1, Math.min(Number.isFinite(n) ? n : 100, 200));
     const before = Number(url.searchParams.get("before") || 0);
