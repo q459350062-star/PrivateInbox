@@ -1,0 +1,36 @@
+name: PrivateInbox backend checks
+
+on:
+  push:
+    branches: [feat/private-inbox-core]
+    paths:
+      - "backend/**"
+      - ".github/workflows/privateinbox-backend.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/privateinbox-backend.yml"
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -m compileall -q .
+      - name: Verify application imports
+        env:
+          DATABASE_URL: postgresql://test:test@localhost/test
+          INBOX_PASSWORD: test-password-long-enough
+          SESSION_SECRET: 01234567890123456789012345678901
+          SIGNALWIRE_SIGNING_KEY: test-signing-key
+          SIGNALWIRE_WEBHOOK_URL: https://example.test/webhooks/signalwire
+          APP_ORIGIN: https://example.test
+        run: python -c "import main; print('PrivateInbox API import OK')"
