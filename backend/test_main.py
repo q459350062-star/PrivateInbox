@@ -165,6 +165,15 @@ def test_login_rejects_oversized_form(client):
     assert response.status_code == 413
 
 
+def test_login_rejects_lookalike_content_type(client):
+    response = client.post(
+        "/api/login",
+        content=b"password=incorrect-password",
+        headers={"Content-Type": "application/x-www-form-urlencoded-evil"},
+    )
+    assert response.status_code == 415
+
+
 def test_login_rejects_duplicate_password_fields(client):
     response = client.post(
         "/api/login",
