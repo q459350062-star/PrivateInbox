@@ -169,8 +169,6 @@ app.post("/api/send", requireAuth, requireSameSiteAction, async (req, res) => {
 });
 
 app.use("/api", (req, res) => res.status(404).json({ error: "Not found." }));
-app.use("/webhooks", (req, res) => res.status(404).send("Not found"));
-
 app.post("/webhooks/twilio/sms", (req, res) => {
   if (!provider.verifyWebhook(req.body, req.get("X-Twilio-Signature"))) return res.status(403).send("Invalid signature");
   const from = String(req.body?.From || "");
@@ -184,6 +182,8 @@ app.post("/webhooks/twilio/sms", (req, res) => {
     .run(sid, sid, from, to, encryptMessage(body), new Date().toISOString());
   res.type("text/xml").send("<Response></Response>");
 });
+
+app.use("/webhooks", (req, res) => res.status(404).send("Not found"));
 
 const dist = path.join(__dirname, "..", "dist");
 if (fs.existsSync(dist)) {
