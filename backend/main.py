@@ -109,8 +109,8 @@ def health():
     return {"status": "ok"}
 
 async def read_form_limited(request: Request, max_bytes: int = 8192):
-    content_type = request.headers.get("content-type", "").lower()
-    if not content_type.startswith("application/x-www-form-urlencoded"):
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "application/x-www-form-urlencoded":
         raise HTTPException(415, "Unsupported form content type")
     declared = request.headers.get("content-length")
     if declared:
