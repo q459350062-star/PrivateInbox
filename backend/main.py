@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from collections import defaultdict, deque
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import parse_qsl
 
 import psycopg
 from fastapi import FastAPI, Form, Header, HTTPException, Request, Response
@@ -171,13 +172,23 @@ def messages(request: Request, limit: int = 100, before: int | None = None):
 
 @app.post("/webhooks/signalwire")
 async def signalwire_inbound(request: Request):
-    raw = await request.body()
-    if len(raw) > 65536:
-        raise HTTPException(413, "Webhook payload too large")
-    form = await request.form()
+    content_type = request.headers.get("content-type", "").lower()
+    if not content_type.startswith("application/x-www-form-urlencoded"):
+        raise HTTPException(415, "Unsupported webhook content type")
+    chunks = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > 65536:
+            raise HTTPException(413, "Webhook payload too large")
+        chunks.append(chunk)
+    try:
+        form = dict(parse_qsl(b"".join(chunks).decode("utf-8"), keep_blank_values=True))
+    except UnicodeDecodeError:
+        raise HTTPException(400, "Invalid webhook encoding")
     signature = request.headers.get("x-signalwire-signature", "")
     if not validate_request(SIGNALWIRE_SIGNING_KEY, signature,
-                            SIGNALWIRE_WEBHOOK_URL, dict(form)):
+                            SIGNALWIRE_WEBHOOK_URL, form):
         raise HTTPException(403, "Invalid provider signature")
 
     message_id = str(form.get("MessageSid", "")).strip()
