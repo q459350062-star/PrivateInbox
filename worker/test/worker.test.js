@@ -138,3 +138,36 @@ test("replayed MessageSid does not create a second stored message", async () => 
   assert.equal((await worker.fetch(makeRequest(), bindings)).status, 200);
   assert.equal(bindings.DB.state.inserted.length, 1);
 });
+
+
+test("login rate limit blocks the sixth failed attempt in the same window", async () => {
+  const bindings = env();
+  const attempt = () => worker.fetch(new Request("https://inbox.example/api/login", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "192.0.2.55" },
+    body: "password=wrong"
+  }), bindings);
+  for (let i = 0; i < 5; i++) assert.equal((await attempt()).status, 401);
+  assert.equal((await attempt()).status, 429);
+});
+
+test("login rejects unsupported content types and oversized bodies", async () => {
+  const bindings = env();
+  const wrongType = await worker.fetch(new Request("https://inbox.example/api/login", {
+    method: "POST", headers: { "content-type": "application/json" }, body: "{}"
+  }), bindings);
+  assert.equal(wrongType.status, 415);
+  const oversized = await worker.fetch(new Request("https://inbox.example/api/login", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "content-length": "9000" },
+    body: "password=x"
+  }), bindings);
+  assert.equal(oversized.status, 413);
+});
+
+test("responses include baseline browser security headers", async () => {
+  const response = await worker.fetch(new Request("https://inbox.example/health"), env());
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get("x-frame-options"), "DENY");
+  assert.match(response.headers.get("content-security-policy"), /default-src 'self'/);
+});
