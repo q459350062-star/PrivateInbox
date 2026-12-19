@@ -29,7 +29,7 @@ jobs:
         env:
           DATABASE_URL: postgresql://test:test@localhost/test
           INBOX_PASSWORD: test-password-long-enough
-          SESSION_SECRET: 01234567890123456789012345678901
+          SESSION_SECRET: "test-session-secret-0123456789abcdef"
           SIGNALWIRE_SIGNING_KEY: test-signing-key
           SIGNALWIRE_WEBHOOK_URL: https://example.test/webhooks/signalwire
           APP_ORIGIN: https://example.test
