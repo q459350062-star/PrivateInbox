@@ -21,7 +21,13 @@ function makeDb() {
           }
           return null;
         },
-        async all() { return { results: [] }; },
+        async all() {
+          if (sql.includes("FROM inbox_messages")) return { results: state.inserted.map((row, i) => ({
+            id: i + 1, message_id: row[0], to: row[1], from: row[2], body: row[3],
+            received_at: "2026-12-19 00:00:00"
+          })) };
+          return { results: [] };
+        },
         async run() {
           if (sql.includes("INSERT INTO login_limits")) {
             const old = state.login.get(values[0]);
@@ -43,6 +49,7 @@ const env = () => ({
   SESSION_SECRET: "0123456789abcdef0123456789abcdef",
   SIGNALWIRE_SIGNING_KEY: "unit-test-signing-key",
   SIGNALWIRE_WEBHOOK_URL: "https://inbox.example.workers.dev/webhooks/signalwire",
+  MESSAGE_ENCRYPTION_KEY_HEX: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   ASSETS: { fetch: async () => new Response("static asset") }
 });
 
@@ -102,6 +109,45 @@ test("webhook validates provider signature and stores registered number", async 
   assert.equal(response.status, 200);
   assert.equal(bindings.DB.state.inserted.length, 1);
   assert.equal(bindings.DB.state.inserted[0][0], "SM-test-2");
+  assert.match(bindings.DB.state.inserted[0][3], /^v1\./);
+  assert.equal(bindings.DB.state.inserted[0][3].includes("654321"), false);
+});
+
+test("messages are encrypted at rest and decrypted only through authenticated API", async () => {
+  const bindings = env();
+  const login = await worker.fetch(new Request("https://inbox.example/api/login", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "password=correct-horse-battery-staple"
+  }), bindings);
+  const cookies = login.headers.getSetCookie().map(value => value.split(";", 1)[0]).join("; ");
+  const params = new URLSearchParams({
+    MessageSid: "SM-encrypted", To: "+15551234567", From: "+15557654321", Body: "Your code is 918273"
+  });
+  const entries = [...params.entries()].sort((a,b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  const signature = createHmac("sha1", bindings.SIGNALWIRE_SIGNING_KEY)
+    .update(bindings.SIGNALWIRE_WEBHOOK_URL + entries.map(([k,v]) => k+v).join("")).digest("base64");
+  const hook = await worker.fetch(new Request(bindings.SIGNALWIRE_WEBHOOK_URL, {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-signalwire-signature": signature },
+    body: params.toString()
+  }), bindings);
+  assert.equal(hook.status, 200);
+  const stored = bindings.DB.state.inserted[0][3];
+  assert.match(stored, /^v1\./);
+  assert.equal(stored.includes("918273"), false);
+  const inbox = await worker.fetch(new Request("https://inbox.example/api/messages", { headers: { cookie: cookies } }), bindings);
+  assert.equal(inbox.status, 200);
+  assert.equal((await inbox.json())[0].body, "Your code is 918273");
+});
+
+test("webhook fails closed without a message encryption key", async () => {
+  const bindings = env();
+  bindings.MESSAGE_ENCRYPTION_KEY_HEX = "";
+  const response = await worker.fetch(new Request(bindings.SIGNALWIRE_WEBHOOK_URL, {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "MessageSid=x&To=%2B15551234567&From=%2B15557654321&Body=code"
+  }), bindings);
+  assert.equal(response.status, 503);
+  assert.equal(bindings.DB.state.inserted.length, 0);
 });
 
 test("repeated form fields are included in signature in original duplicate order", async () => {
@@ -118,7 +164,8 @@ test("repeated form fields are included in signature in original duplicate order
   }), bindings);
   assert.equal(response.status, 200);
   assert.equal(bindings.DB.state.inserted.length, 1);
-  assert.equal(bindings.DB.state.inserted[0][3], "first");
+  assert.match(bindings.DB.state.inserted[0][3], /^v1\./);
+  assert.notEqual(bindings.DB.state.inserted[0][3], "first");
 });
 
 test("replayed MessageSid does not create a second stored message", async () => {
