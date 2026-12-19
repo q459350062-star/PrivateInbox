@@ -1,178 +1,167 @@
-import { useCallback, useState } from "react";
-import {
-  BrowserRouter as Router,
-  Navigate,
-  Outlet,
-  Route,
-  Routes,
-  useLocation,
-} from "react-router-dom";
-import { CssVarsProvider } from "@mui/joy/styles";
-import {
-  Box,
-  CircularProgress,
-  CssBaseline,
-  IconButton,
-} from "@mui/material";
-import MenuRounded from "@mui/icons-material/MenuRounded";
-import {
-  ThemeProvider,
-  THEME_ID as MATERIAL_THEME_ID,
-} from "@mui/material/styles";
+import { useCallback, useEffect, useState } from "react";
+import "./private-inbox.css";
 
-import Sidebar from "./components/Sidebar";
-import Integrations from "./components/Integrations/Integrations";
-import Account from "./components/Account/Account";
-import { TwilioProvider } from "./context/TwilioProvider";
-import Login from "./components/Login";
-import Admin from "./components/Admin/Admin";
-import PublicReply from "./components/PublicReply/PublicReply";
-import CheckoutPage from "./components/Checkout/CheckoutPage";
-import { useAuth } from "./hooks/use-auth";
-import Phones from "./components/Phones";
-import History from "./components/History";
-import HumanAsATool from "./components/Hitl/HumanAsATool";
-import { appTheme } from "./theme";
+type Message = {
+  id: string;
+  providerSid: string | null;
+  fromNumber: string;
+  toNumber: string;
+  body: string;
+  direction: "inbound" | "outbound";
+  status: string;
+  createdAt: string;
+};
 
-function TabContentLayout() {
-  return (
-    <Box
-      component="main"
-      sx={{
-        minWidth: 0,
-        minHeight: "100dvh",
-        px: { xs: 2, sm: 3, md: 10 },
-        py: { xs: 2, sm: 3, md: 10 },
-        display: "flex",
-        justifyContent: "center",
-        maxWidth: 1400,
-      }}
-    >
-      <Box
-        sx={{
-          width: "100%",
-        }}
-      >
-        <Outlet />
-      </Box>
-    </Box>
-  );
+type Session = { authenticated: boolean; phoneNumber?: string | null };
+
+async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    credentials: "same-origin",
+    headers: {
+      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      "X-PrivateInbox-Request": "1",
+      ...init.headers,
+    },
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || "Request failed");
+  return payload as T;
 }
-
-function MainLayout() {
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const handleMobileSidebarClose = useCallback(() => {
-    setMobileSidebarOpen(false);
-  }, []);
-
-  return (
-    <Box
-      sx={{
-        display: "flex",
-        minHeight: "100dvh",
-      }}
-    >
-      <Sidebar
-        mobileOpen={mobileSidebarOpen}
-        onMobileClose={handleMobileSidebarClose}
-      />
-      <Box
-        sx={{
-          flex: 1,
-          minWidth: 0,
-        }}
-      >
-        <Box
-          sx={{
-            display: { xs: "flex", md: "none" },
-            alignItems: "center",
-            gap: 1,
-            px: 2,
-            py: 1.5,
-            borderBottom: "1px solid",
-            borderColor: "divider",
-            backgroundColor: "background.paper",
-          }}
-        >
-          <IconButton
-            onClick={() => setMobileSidebarOpen(true)}
-            sx={{
-              border: "1px solid",
-              borderColor: "divider",
-              borderRadius: 1.5,
-            }}
-          >
-            <MenuRounded />
-          </IconButton>
-        </Box>
-        <Routes>
-          <Route element={<TabContentLayout />}>
-            <Route path="/integrations" element={<Integrations />} />
-            <Route path="/" element={<Account />} />
-            <Route path="/channels" element={<HumanAsATool />} />
-            <Route path="/admin" element={<Admin />} />
-            <Route path="/phones" element={<Phones />} />
-            <Route path="/history" element={<History />} />
-            <Route path="/checkout" element={<CheckoutPage />} />
-          </Route>
-        </Routes>
-      </Box>
-    </Box>
-  );
-}
-
-function RequireAuth({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, isLoading } = useAuth();
-  const location = useLocation();
-
-  if (isLoading) {
-    return (
-      <Box
-        sx={{
-          minHeight: "100dvh",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        <CircularProgress />
-      </Box>
-    );
-  }
-
-  if (!isAuthenticated) {
-    const redirect = encodeURIComponent(
-      location.pathname + location.search + location.hash,
-    );
-    return <Navigate to={`/login?redirect=${redirect}`} replace />;
-  }
-
-  return <>{children}</>;
-}
-
 
 export default function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [password, setPassword] = useState("");
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [to, setTo] = useState("");
+  const [body, setBody] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const refresh = useCallback(async () => {
+    const result = await api<{ messages: Message[] }>("/api/messages");
+    setMessages(result.messages);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    api<Session>("/api/me")
+      .then(async (value) => {
+        if (!active) return;
+        setSession(value);
+        if (value.authenticated) await refresh();
+      })
+      .catch(() => active && setSession({ authenticated: false }));
+    return () => { active = false; };
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!session?.authenticated) return;
+    const timer = window.setInterval(() => {
+      refresh().catch(() => undefined);
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [session, refresh]);
+
+  async function signIn(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true); setError("");
+    try {
+      const value = await api<Session>("/api/login", {
+        method: "POST", body: JSON.stringify({ password }),
+      });
+      setSession(value); setPassword("");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Login failed");
+    } finally { setBusy(false); }
+  }
+
+  async function send(event: React.FormEvent) {
+    event.preventDefault();
+    if (!to.trim() || !body.trim()) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api("/api/send", {
+        method: "POST", body: JSON.stringify({ to: to.trim(), body: body.trim() }),
+      });
+      setBody(""); setNotice("Message sent."); await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Send failed");
+    } finally { setBusy(false); }
+  }
+
+  async function signOut() {
+    await api("/api/logout", { method: "POST", body: "{}" }).catch(() => undefined);
+    setSession({ authenticated: false }); setMessages([]);
+  }
+
+  if (session === null) return <main className="shell"><div className="loading">PrivateInbox</div></main>;
+
+  if (!session.authenticated) return (
+    <main className="shell auth-shell">
+      <section className="login-card">
+        <div className="brand-mark">P</div>
+        <p className="eyebrow">PRIVATE MESSAGING</p>
+        <h1>PrivateInbox</h1>
+        <p className="muted">Your personal SMS inbox.</p>
+        <form onSubmit={signIn}>
+          <label htmlFor="password">Password</label>
+          <input id="password" type="password" autoComplete="current-password"
+            value={password} onChange={(e) => setPassword(e.target.value)} required />
+          {error && <p className="error">{error}</p>}
+          <button disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+        </form>
+        <p className="fine-print">Private access only. No public registration.</p>
+      </section>
+    </main>
+  );
+
   return (
-    <TwilioProvider>
-      <ThemeProvider theme={{ [MATERIAL_THEME_ID]: appTheme }}>
-        <CssVarsProvider disableTransitionOnChange>
-          <CssBaseline />
-          <Router basename={import.meta.env.BASE_URL}>
-            <Routes>
-              <Route path="/login" element={<Login />} />
-              <Route path="/reply/:token" element={<PublicReply />} />
-              <Route
-                path="*"
-                element={
-                  <RequireAuth>
-                    <MainLayout />
-                  </RequireAuth>
-                }
-              />
-            </Routes>
-          </Router>
-        </CssVarsProvider>
-      </ThemeProvider>
-    </TwilioProvider>
+    <main className="shell">
+      <header className="topbar">
+        <div className="brand"><div className="brand-mark small">P</div><span>PrivateInbox</span></div>
+        <button className="quiet-button" onClick={signOut}>Sign out</button>
+      </header>
+      <section className="content">
+        <div className="heading-row">
+          <div><p className="eyebrow">PERSONAL MESSAGES</p><h1>Inbox</h1></div>
+          <span className="live-dot">Private</span>
+        </div>
+        <section className="compose panel">
+          <h2>New message</h2>
+          <form onSubmit={send}>
+            <label htmlFor="recipient">Recipient</label>
+            <input id="recipient" type="tel" inputMode="tel" autoComplete="tel"
+              placeholder="+1 555 123 4567" value={to} onChange={(e) => setTo(e.target.value)} required />
+            <label htmlFor="message">Message</label>
+            <textarea id="message" rows={3} maxLength={1500} placeholder="Write a message…"
+              value={body} onChange={(e) => setBody(e.target.value)} required />
+            <div className="compose-footer">
+              <span className="muted">Provider credentials stay on the server.</span>
+              <button disabled={busy || !to.trim() || !body.trim()}>{busy ? "Sending…" : "Send message"}</button>
+            </div>
+          </form>
+        </section>
+        {error && <p className="error banner">{error}</p>}
+        {notice && <p className="success banner">{notice}</p>}
+        <div className="list-heading"><h2>Recent messages</h2><button className="quiet-button" onClick={() => refresh().catch(() => setError("Refresh failed"))}>Refresh</button></div>
+        <section className="message-list">
+          {messages.length === 0 ? <div className="empty panel"><div className="empty-icon">✉</div><h3>No messages yet</h3><p>Incoming messages will appear here after the provider webhook is connected.</p></div> :
+            messages.map((message) => (
+              <article className="message panel" key={message.id}>
+                <div className="message-meta">
+                  <strong>{message.direction === "inbound" ? message.fromNumber : "You → " + message.toNumber}</strong>
+                  <time>{new Date(message.createdAt).toLocaleString()}</time>
+                </div>
+                <p>{message.body}</p>
+                <span className={"status " + message.direction}>{message.direction} · {message.status}</span>
+              </article>
+            ))}
+        </section>
+      </section>
+      <footer className="footer">PrivateInbox · Personal use</footer>
+    </main>
   );
 }
