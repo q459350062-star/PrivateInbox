@@ -15,14 +15,13 @@ type Message = {
 type Session = { authenticated: boolean; phoneNumber?: string | null };
 
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body) headers.set("Content-Type", "application/json");
+  headers.set("X-PrivateInbox-Request", "1");
   const response = await fetch(path, {
     ...init,
     credentials: "same-origin",
-    headers: {
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
-      "X-PrivateInbox-Request": "1",
-      ...init.headers,
-    },
+    headers,
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.error || "Request failed");
