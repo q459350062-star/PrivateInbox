@@ -87,3 +87,71 @@ def test_private_api_responses_are_not_cached(client):
     assert response.headers.get("x-frame-options") == "DENY"
     assert "default-src 'self'" in response.headers.get("content-security-policy", "")
     assert response.headers.get("strict-transport-security", "").startswith("max-age=")
+
+
+def test_database_schema_is_initialized(client):
+    with main.db() as conn:
+        tables = conn.execute(
+            "SELECT to_regclass('public.inbox_numbers'), to_regclass('public.inbox_messages')"
+        ).fetchone()
+    assert tables == ("inbox_numbers", "inbox_messages")
+
+
+def test_login_sets_session_cookie(client):
+    response = client.post("/api/login", data={"password": os.environ["INBOX_PASSWORD"]})
+    assert response.status_code == 200
+    assert client.cookies.get("inbox_session")
+    assert client.cookies.get("inbox_csrf")
+    assert client.get("/api/session").status_code == 200
+
+
+def test_login_throttles_repeated_failures(client):
+    for _ in range(5):
+        assert client.post("/api/login", data={"password": "incorrect-password"}).status_code == 401
+    assert client.post("/api/login", data={"password": "incorrect-password"}).status_code == 429
+
+
+def test_webhook_stores_message_once(client, monkeypatch):
+    monkeypatch.setattr(main, "validate_request", lambda *args, **kwargs: True)
+    with main.db() as conn:
+        conn.execute(
+            "INSERT INTO inbox_numbers (phone_number, label) VALUES (%s, %s)",
+            ("+15550000002", "Test"),
+        )
+    payload = {
+        "MessageSid": "SM-integration-test",
+        "From": "+15550000001",
+        "To": "+15550000002",
+        "Body": "Your verification code is 123456",
+    }
+    headers = {"X-SignalWire-Signature": "test-signature"}
+    first = client.post("/webhooks/signalwire", data=payload, headers=headers)
+    second = client.post("/webhooks/signalwire", data=payload, headers=headers)
+    assert first.status_code == 200
+    assert second.status_code == 200
+    with main.db() as conn:
+        count = conn.execute(
+            "SELECT COUNT(*) FROM inbox_messages WHERE provider_message_id = %s",
+            ("SM-integration-test",),
+        ).fetchone()[0]
+    assert count == 1
+
+
+def test_webhook_rejects_unregistered_number(client, monkeypatch):
+    monkeypatch.setattr(main, "validate_request", lambda *args, **kwargs: True)
+    response = client.post(
+        "/webhooks/signalwire",
+        data={"MessageSid": "SM-unregistered", "From": "+15550000001",
+              "To": "+15550000009", "Body": "test"},
+        headers={"X-SignalWire-Signature": "test-signature"},
+    )
+    assert response.status_code == 404
+
+
+def test_webhook_rejects_oversized_body(client):
+    response = client.post(
+        "/webhooks/signalwire",
+        content=b"x" * 65537,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    assert response.status_code == 413
