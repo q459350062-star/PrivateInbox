@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import time
+from collections import defaultdict, deque
 from pathlib import Path
 from typing import Annotated
 
@@ -19,7 +20,11 @@ SESSION_SECRET = os.environ["SESSION_SECRET"].encode()
 SIGNALWIRE_SIGNING_KEY = os.environ["SIGNALWIRE_SIGNING_KEY"]
 SIGNALWIRE_WEBHOOK_URL = os.environ["SIGNALWIRE_WEBHOOK_URL"]
 SESSION_SECONDS = 60 * 60 * 24 * 7
+LOGIN_ATTEMPTS = defaultdict(deque)
 SCHEMA = Path(__file__).with_name("schema.sql").read_text()
+
+if len(SESSION_SECRET) < 32:
+    raise RuntimeError("SESSION_SECRET must contain at least 32 bytes")
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(
@@ -78,9 +83,18 @@ def health():
     return {"status": "ok"}
 
 @app.post("/api/login")
-def login(response: Response, password: Annotated[str, Form()]):
+def login(request: Request, response: Response, password: Annotated[str, Form()]):
+    ip = request.client.host if request.client else "unknown"
+    now = time.time()
+    attempts = LOGIN_ATTEMPTS[ip]
+    while attempts and attempts[0] < now - 900:
+        attempts.popleft()
+    if len(attempts) >= 5:
+        raise HTTPException(429, "Too many login attempts")
     if not hmac.compare_digest(password, INBOX_PASSWORD):
+        attempts.append(now)
         raise HTTPException(401, "Invalid password")
+    attempts.clear()
     csrf = secrets.token_urlsafe(32)
     response.set_cookie("inbox_session", make_session(csrf), httponly=True,
                         secure=True, samesite="strict", max_age=SESSION_SECONDS,
@@ -96,6 +110,21 @@ def logout(request: Request, response: Response,
     response.delete_cookie("inbox_session", path="/")
     response.delete_cookie("inbox_csrf", path="/")
     return {"logged_out": True}
+
+@app.get("/api/session")
+def session_status(request: Request):
+    require_auth(request)
+    return {"authenticated": True}
+
+@app.get("/api/numbers")
+def numbers(request: Request):
+    require_auth(request)
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT phone_number, label, created_at FROM inbox_numbers ORDER BY created_at"
+        ).fetchall()
+    return [{"phone_number": r[0], "label": r[1], "created_at": r[2].isoformat()}
+            for r in rows]
 
 @app.get("/api/messages")
 def messages(request: Request, limit: int = 100, before: int | None = None):
@@ -116,7 +145,9 @@ def messages(request: Request, limit: int = 100, before: int | None = None):
 
 @app.post("/webhooks/signalwire")
 async def signalwire_inbound(request: Request):
-    raw = (await request.body()).decode("utf-8")
+    raw = await request.body()
+    if len(raw) > 65536:
+        raise HTTPException(413, "Webhook payload too large")
     form = await request.form()
     signature = request.headers.get("x-signalwire-signature", "")
     if not validate_request(SIGNALWIRE_SIGNING_KEY, signature,
