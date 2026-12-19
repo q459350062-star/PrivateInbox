@@ -79,7 +79,7 @@ test("private inbox login, access control, and logout revocation", async () => {
     const webhookWithoutSignature = await fetch(base + "/webhooks/twilio/sms", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ From: "+17605550123", To: "+17602271828", Body: "test", MessageSid: "SM-test" }),
+      body: new URLSearchParams({ From: "+17605550123", To: "+15555550123", Body: "test", MessageSid: "SM-test" }),
     });
     assert.equal(webhookWithoutSignature.status, 403);
 
@@ -89,7 +89,7 @@ test("private inbox login, access control, and logout revocation", async () => {
     const unavailable = await fetch(base + "/api/send", {
       method: "POST",
       headers: { Cookie: cookie, "Content-Type": "application/json", "X-PrivateInbox-Request": "1" },
-      body: JSON.stringify({ to: "+17602271828", body: "test" }),
+      body: JSON.stringify({ to: "+15555550123", body: "test" }),
     });
     assert.equal(unavailable.status, 503);
 
