@@ -20,3 +20,5 @@ jobs:
         run: node --check server/index.js
       - name: Build frontend
         run: npm run build
+      - name: Run backend tests
+        run: npm test
