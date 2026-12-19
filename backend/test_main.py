@@ -71,3 +71,5 @@ def test_private_api_responses_are_not_cached():
     response = client.get("/api/session")
     assert response.headers.get("cache-control") == "no-store"
     assert response.headers.get("x-frame-options") == "DENY"
+    assert "default-src 'self'" in response.headers.get("content-security-policy", "")
+    assert response.headers.get("strict-transport-security", "").startswith("max-age=")
