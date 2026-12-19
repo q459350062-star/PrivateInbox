@@ -82,7 +82,9 @@ async function getSession(request, env) {
   if (!equal(token.slice(i + 1), b64url(await sign(env.SESSION_SECRET, part)))) return null;
   try {
     const data = JSON.parse(new TextDecoder().decode(decode64url(part)));
-    if (!(data.exp > Date.now() / 1000) || typeof data.csrf !== "string" || typeof data.sid !== "string") return null;\n    const active = await env.DB.prepare("SELECT sid FROM inbox_sessions WHERE sid=? AND expires_at>?").bind(data.sid, Math.floor(Date.now()/1000)).first();\n    return active ? data : null;
+    if (!(data.exp > Date.now() / 1000) || typeof data.csrf !== "string" || typeof data.sid !== "string") return null;
+    const active = await env.DB.prepare("SELECT sid FROM inbox_sessions WHERE sid=? AND expires_at>?").bind(data.sid, Math.floor(Date.now()/1000)).first();
+    return active ? data : null;
   } catch { return null; }
 }
 async function auth(request, env, csrfRequired = false) {
@@ -244,6 +246,8 @@ async function route(request, env) {
   }
   if (request.method === "POST" && path === "/api/logout") {
     const e = await auth(request, env, true); if (e) return e;
+    const session = await getSession(request, env);
+    if (session) await env.DB.prepare("DELETE FROM inbox_sessions WHERE sid=?").bind(session.sid).run();
     const h = new Headers();
     h.append("Set-Cookie", "inbox_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0");
     h.append("Set-Cookie", "inbox_csrf=; Path=/; Secure; SameSite=Strict; Max-Age=0");
@@ -273,6 +277,7 @@ export default {
   },
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(env.DB.prepare("DELETE FROM inbox_messages WHERE received_at < datetime('now','-30 days')").run());
-    ctx.waitUntil(env.DB.prepare("DELETE FROM login_limits WHERE window_start < unixepoch()-86400").run());\n    ctx.waitUntil(env.DB.prepare("DELETE FROM inbox_sessions WHERE expires_at < unixepoch()").run());
+    ctx.waitUntil(env.DB.prepare("DELETE FROM login_limits WHERE window_start < unixepoch()-86400").run());
+    ctx.waitUntil(env.DB.prepare("DELETE FROM inbox_sessions WHERE expires_at < unixepoch()").run());
   }
 };
