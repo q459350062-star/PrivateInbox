@@ -153,6 +153,27 @@ async function route(request, env) {
     const r = await env.DB.prepare("SELECT phone_number,label,created_at FROM inbox_numbers ORDER BY created_at").all();
     return json(r.results);
   }
+  if (request.method === "GET" && path === "/api/diagnostics") {
+    const e = await auth(request, env); if (e) return e;
+    const r = await env.DB.prepare(
+      "SELECT n.phone_number,n.label,COUNT(m.id) AS received_messages," +
+      "MAX(m.received_at) AS last_successful_sms_at " +
+      "FROM inbox_numbers n LEFT JOIN inbox_messages m ON m.inbox_number=n.phone_number " +
+      "GROUP BY n.phone_number,n.label ORDER BY n.created_at"
+    ).all();
+    return json({
+      checked_at: new Date().toISOString(),
+      webhook_endpoint: "available",
+      numbers: r.results.map(n => ({
+        ...n,
+        inbound_sms_observed: Number(n.received_messages) > 0,
+        sms_capability: Number(n.received_messages) > 0 ? "observed" : "unknown",
+        provider_status: "unknown",
+        number_type: "unknown",
+        platform_eligibility: "unknown"
+      }))
+    });
+  }
   if (request.method === "GET" && path === "/api/messages") {
     const e = await auth(request, env); if (e) return e;
     const n = Number(url.searchParams.get("limit") || 100);
