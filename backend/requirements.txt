@@ -1,7 +1,7 @@
-fastapi==0.115.12
+fastapi==0.168.3
 uvicorn[standard]==0.34.2
 psycopg[binary]==3.2.9
-python-multipart==0.0.20
+python-multipart==0.0.31
 signalwire-sdk==3.18.4
-pytest==8.3.5
+pytest==9.0.3
 httpx==0.28.1
