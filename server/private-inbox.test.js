@@ -76,6 +76,16 @@ test("private inbox login, access control, and logout revocation", async () => {
     assert.equal(inbox.status, 200);
     assert.deepEqual((await inbox.json()).messages, []);
 
+    const webhookWithoutSignature = await fetch(base + "/webhooks/twilio/sms", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ From: "+17605550123", To: "+17602271828", Body: "test", MessageSid: "SM-test" }),
+    });
+    assert.equal(webhookWithoutSignature.status, 403);
+
+    const missingApi = await fetch(base + "/api/not-a-route");
+    assert.equal(missingApi.status, 404);
+
     const unavailable = await fetch(base + "/api/send", {
       method: "POST",
       headers: { Cookie: cookie, "Content-Type": "application/json", "X-PrivateInbox-Request": "1" },
