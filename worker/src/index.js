@@ -174,7 +174,7 @@ async function route(request, env) {
     ).all();
     return json({
       checked_at: new Date().toISOString(),
-      webhook_endpoint: "available",
+      webhook_configured: Boolean(env.SIGNALWIRE_SIGNING_KEY && env.SIGNALWIRE_WEBHOOK_URL),
       numbers: r.results.map(n => ({
         ...n,
         inbound_sms_observed: Number(n.received_messages) > 0,
