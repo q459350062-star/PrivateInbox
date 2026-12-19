@@ -40,6 +40,11 @@ provider message IDs.
 
 ## Current limitations
 
+- The 30-day retention purge is opportunistic: it runs when messages are read
+  or a webhook is received. It is not a scheduled exact-deadline deletion job.
+- Login throttling is process-local and intended for a single web instance;
+  it is not shared across multiple instances.
+
 - The inbox UI currently supports viewing, filtering, refreshing, and copying
   verification codes. It does not send messages.
 - The existing React/Twilio application remains separate and must not be
