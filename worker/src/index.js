@@ -54,6 +54,8 @@ async function getSession(request, secret) {
   } catch { return null; }
 }
 async function auth(request, env, csrfRequired = false) {
+  if (typeof env.SESSION_SECRET !== "string" || new TextEncoder().encode(env.SESSION_SECRET).length < 32)
+    return json({ error: "Authentication is not configured" }, 503);
   const s = await getSession(request, env.SESSION_SECRET);
   if (!s) return json({ error: "Authentication required" }, 401);
   if (csrfRequired) {
@@ -64,7 +66,8 @@ async function auth(request, env, csrfRequired = false) {
   return null;
 }
 async function readBody(request, max, type) {
-  if (!(request.headers.get("content-type") || "").toLowerCase().startsWith(type))
+  const mediaType = (request.headers.get("content-type") || "").split(";", 1)[0].trim().toLowerCase();
+  if (mediaType !== type)
     return { error: json({ error: "Unsupported content type" }, 415) };
   if (Number(request.headers.get("content-length") || 0) > max)
     return { error: json({ error: "Request body too large" }, 413) };
@@ -86,6 +89,9 @@ async function readBody(request, max, type) {
   catch { return { error: json({ error: "Invalid UTF-8" }, 400) }; }
 }
 async function login(request, env) {
+  if (typeof env.INBOX_PASSWORD !== "string" || env.INBOX_PASSWORD.length < 16 ||
+      typeof env.SESSION_SECRET !== "string" || new TextEncoder().encode(env.SESSION_SECRET).length < 32)
+    return json({ error: "Authentication is not configured" }, 503);
   const body = await readBody(request, MAX_LOGIN_BODY, "application/x-www-form-urlencoded");
   if (body.error) return body.error;
   const p = new URLSearchParams(body.text);
@@ -124,9 +130,14 @@ async function verifySignalWire(request, env, form) {
   return equal(signature, btoa(binary));
 }
 async function webhook(request, env) {
+  if (typeof env.SIGNALWIRE_SIGNING_KEY !== "string" || !env.SIGNALWIRE_SIGNING_KEY ||
+      typeof env.SIGNALWIRE_WEBHOOK_URL !== "string" || !env.SIGNALWIRE_WEBHOOK_URL)
+    return json({ error: "Webhook is not configured" }, 503);
   const body = await readBody(request, MAX_WEBHOOK_BODY, "application/x-www-form-urlencoded");
   if (body.error) return body.error;
   const form = new URLSearchParams(body.text);
+  if (["MessageSid", "To", "From", "Body"].some(key => form.getAll(key).length !== 1))
+    return json({ error: "Duplicate or missing message fields" }, 400);
   if (!await verifySignalWire(request, env, form)) return json({ error: "Invalid provider signature" }, 403);
   const id = (form.get("MessageSid") || "").trim();
   const to = (form.get("To") || "").trim();
