@@ -41,13 +41,28 @@ function render(){
     card.append(top,dest,platform,body,actions);$("messages").append(card);
   }
 }
+function renderDiagnostics(data){
+  const root=$("diagnostics");root.replaceChildren();
+  if(!data.numbers.length){const empty=document.createElement("div");empty.className="empty";empty.textContent="尚未登记号码";root.append(empty);return;}
+  for(const n of data.numbers){
+    const card=document.createElement("article");card.className="diagnostic-card";
+    const title=document.createElement("strong");title.textContent=(n.label||"号码")+" · "+n.phone_number;
+    const state=document.createElement("div");state.className="diagnostic-state";state.textContent=n.sms_capability==="observed"?"已观察到入站短信":"入站能力未知（尚无收件证据）";
+    const count=document.createElement("div");count.className="muted";count.textContent="累计收到 "+String(n.received_messages)+" 条";
+    const last=document.createElement("div");last.className="muted";last.textContent="最近收件："+(n.last_successful_sms_at?new Date(n.last_successful_sms_at+"Z").toLocaleString():"暂无记录");
+    const unknown=document.createElement("div");unknown.className="diagnostic-note";unknown.textContent="运营商状态、号码类型、平台资格：未知（未独立验证）";
+    card.append(title,state,count,last,unknown);root.append(card);
+  }
+  const checked=document.createElement("p");checked.className="muted";checked.textContent="检测时间："+new Date(data.checked_at).toLocaleString();root.append(checked);
+}
 async function load(){
   $("status").textContent="正在加载…";
   try{
-    const [messages,numbers]=await Promise.all([api("/api/messages?limit=200"),api("/api/numbers")]);
+    const [messages,numbers,diagnostics]=await Promise.all([api("/api/messages?limit=200"),api("/api/numbers"),api("/api/diagnostics")]);
     allMessages=messages;
     $("numbers").replaceChildren();
     for(const n of numbers){const el=document.createElement("div");el.className="number";el.textContent=(n.label||"号码")+" · "+n.phone_number;$("numbers").append(el);}
+    renderDiagnostics(diagnostics);
     $("status").textContent=allMessages.length+" 条短信";render();
   }catch(e){$("status").textContent="加载失败："+e.message;}
 }

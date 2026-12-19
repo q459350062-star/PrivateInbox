@@ -23,8 +23,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Check Worker JavaScript syntax
-        run: node --check src/index.js
+      - name: Check Worker and browser JavaScript syntax
+        run: |
+          node --check src/index.js
+          node --check public/app.js
+          node --check public/message-utils.js
       - name: Run Worker API tests
         run: node --test
       - name: Validate D1 schema with SQLite
