@@ -1,0 +1,38 @@
+# PrivateInbox — Cloudflare free deployment
+
+Alternative deployment target; the existing FastAPI/Render implementation is unchanged.
+
+## Components
+- Cloudflare Worker API and SignalWire webhook
+- Cloudflare D1 database
+- Static mobile inbox UI served from the same origin
+- Password login, signed HttpOnly session, CSRF checks and login throttling
+- Signature validation, duplicate-message protection and daily 30-day cleanup
+
+## Cost boundary
+Workers and D1 offer free tiers with quotas. This low-volume personal app is
+designed for those limits, but quotas and terms can change. No paid resources
+are created by this code change. The US phone number and inbound SMS remain
+separate provider charges; the website does not generate a phone number.
+
+## Setup
+1. Create a D1 database named privateinbox.
+2. Put its database ID in wrangler.jsonc.
+3. Run: wrangler d1 execute privateinbox --file=./schema.sql
+4. Add Worker secrets: INBOX_PASSWORD (16+ characters),
+   SESSION_SECRET (32+ random bytes as text), SIGNALWIRE_SIGNING_KEY.
+5. Set SIGNALWIRE_WEBHOOK_URL to the exact public webhook URL.
+6. Copy backend/static/index.html, style.css and app.js into worker/public/.
+7. Deploy with: wrangler deploy
+8. Add only a number you own and have verified can receive SMS:
+   INSERT INTO inbox_numbers (phone_number,label) VALUES ('+1YOURNUMBER','Primary');
+9. Configure the number's inbound SMS webhook to the configured URL.
+
+## Important
+- Never place credentials in browser code or Git.
+- An SMS-disabled provider number cannot receive SMS; code cannot bypass this.
+- Test from a separate phone before relying on the inbox.
+- The webhook validator uses SignalWire's form-encoded compatibility signature.
+- Messages can contain sensitive codes. Keep the account private.
+- Daily scheduled cleanup deletes messages older than 30 days.
+- Free-tier quotas and provider pricing can change.
