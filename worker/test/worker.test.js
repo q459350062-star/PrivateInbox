@@ -4,7 +4,7 @@ import { createHmac } from "node:crypto";
 import worker from "../src/index.js";
 
 function makeDb() {
-  const state = { inserted: [], login: new Map() };
+  const state = { inserted: [], login: new Map(), sessions: new Map(), failSessionLookup: false, failSessionInsert: false };
   return {
     state,
     prepare(sql) {
@@ -15,6 +15,11 @@ function makeDb() {
           if (sql.includes("SELECT attempts, window_start")) {
             const v = state.login.get(values[0]);
             return v || null;
+          }
+          if (sql.includes("SELECT sid FROM inbox_sessions")) {
+            if (state.failSessionLookup) throw new Error("D1 unavailable");
+            const expiry = state.sessions.get(values[0]);
+            return expiry && expiry > values[1] ? { sid: values[0] } : null;
           }
           if (sql.includes("SELECT phone_number FROM inbox_numbers")) {
             return values[0] === "+15551234567" ? { phone_number: values[0] } : null;
@@ -35,6 +40,11 @@ function makeDb() {
             state.login.set(values[0], old ? { attempts: old.attempts + 1, window_start: old.window_start } : { attempts: 1, window_start: Math.floor(Date.now()/1000) });
           }
           if (sql.includes("DELETE FROM login_limits WHERE ip")) state.login.delete(values[0]);
+          if (sql.includes("INSERT INTO inbox_sessions")) {
+            if (state.failSessionInsert) throw new Error("D1 unavailable");
+            state.sessions.set(values[0], values[1]);
+          }
+          if (sql.includes("DELETE FROM inbox_sessions WHERE sid")) state.sessions.delete(values[0]);
           if (sql.includes("INSERT INTO inbox_messages") && !state.inserted.some(row => row[0] === values[0])) state.inserted.push(values);
           return { success: true };
         }
@@ -343,3 +353,71 @@ test("authenticated diagnostics reports configuration without claiming number el
   assert.equal(result.numbers[0].platform_eligibility, "unknown");
 });
 
+
+test("logout revokes the server-side session immediately", async () => {
+  const bindings = env();
+  const login = await worker.fetch(new Request("https://inbox.example/api/login", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "password=correct-horse-battery-staple" }), bindings);
+  const cookies = login.headers.getSetCookie().map(value => value.split(";", 1)[0]).join("; ");
+  assert.equal(bindings.DB.state.sessions.size, 1);
+  const csrf = cookies.split("; ").find(x => x.startsWith("inbox_csrf=")).split("=")[1];
+  const logout = await worker.fetch(new Request("https://inbox.example/api/logout", { method: "POST", headers: { cookie: cookies, "x-csrf-token": csrf } }), bindings);
+  assert.equal(logout.status, 200);
+  assert.equal(bindings.DB.state.sessions.size, 0);
+  const replay = await worker.fetch(new Request("https://inbox.example/api/messages", { headers: { cookie: cookies } }), bindings);
+  assert.equal(replay.status, 401);
+});
+
+
+test("expired server-side session is rejected even if its cookie is still valid", async () => {
+  const bindings = env();
+  const login = await worker.fetch(new Request("https://inbox.example/api/login", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "password=correct-horse-battery-staple"
+  }), bindings);
+  const cookies = login.headers.getSetCookie().map(value => value.split(";", 1)[0]).join("; ");
+  const sid = [...bindings.DB.state.sessions.keys()][0];
+  bindings.DB.state.sessions.set(sid, Math.floor(Date.now() / 1000) - 1);
+  const response = await worker.fetch(new Request("https://inbox.example/api/messages", {
+    headers: { cookie: cookies }
+  }), bindings);
+  assert.equal(response.status, 401);
+});
+
+test("session lookup database failure fails closed", async () => {
+  const bindings = env();
+  const login = await worker.fetch(new Request("https://inbox.example/api/login", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "password=correct-horse-battery-staple"
+  }), bindings);
+  const cookies = login.headers.getSetCookie().map(value => value.split(";", 1)[0]).join("; ");
+  bindings.DB.state.failSessionLookup = true;
+  const response = await worker.fetch(new Request("https://inbox.example/api/messages", {
+    headers: { cookie: cookies }
+  }), bindings);
+  assert.equal(response.status, 401);
+});
+
+test("logout rejects an invalid CSRF token and preserves the active session", async () => {
+  const bindings = env();
+  const login = await worker.fetch(new Request("https://inbox.example/api/login", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "password=correct-horse-battery-staple"
+  }), bindings);
+  const cookies = login.headers.getSetCookie().map(value => value.split(";", 1)[0]).join("; ");
+  const response = await worker.fetch(new Request("https://inbox.example/api/logout", {
+    method: "POST", headers: { cookie: cookies, "x-csrf-token": "invalid" }
+  }), bindings);
+  assert.equal(response.status, 403);
+  assert.equal(bindings.DB.state.sessions.size, 1);
+});
+
+test("login does not issue cookies when session persistence fails", async () => {
+  const bindings = env();
+  bindings.DB.state.failSessionInsert = true;
+  const response = await worker.fetch(new Request("https://inbox.example/api/login", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "password=correct-horse-battery-staple"
+  }), bindings);
+  assert.equal(response.status, 500);
+  assert.equal(response.headers.get("set-cookie"), null);
+});

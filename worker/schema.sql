@@ -19,3 +19,9 @@ CREATE TABLE IF NOT EXISTS login_limits (
   window_start INTEGER NOT NULL,
   attempts INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS inbox_sessions (
+  sid TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS inbox_sessions_expiry_idx ON inbox_sessions(expires_at);

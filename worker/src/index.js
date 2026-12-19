@@ -68,27 +68,29 @@ function getCookies(request) {
   }
   return out;
 }
-async function sessionToken(csrf, secret) {
+async function sessionToken(csrf, sid, secret) {
   const payload = b64url(new TextEncoder().encode(JSON.stringify({
-    exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS, csrf
+    exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS, csrf, sid
   })));
   return payload + "." + b64url(await sign(secret, payload));
 }
-async function getSession(request, secret) {
+async function getSession(request, env) {
   const token = getCookies(request).inbox_session || "";
   const i = token.lastIndexOf(".");
   if (i < 1) return null;
   const part = token.slice(0, i);
-  if (!equal(token.slice(i + 1), b64url(await sign(secret, part)))) return null;
+  if (!equal(token.slice(i + 1), b64url(await sign(env.SESSION_SECRET, part)))) return null;
   try {
     const data = JSON.parse(new TextDecoder().decode(decode64url(part)));
-    return data.exp > Date.now() / 1000 && typeof data.csrf === "string" ? data : null;
+    if (!(data.exp > Date.now() / 1000) || typeof data.csrf !== "string" || typeof data.sid !== "string") return null;
+    const active = await env.DB.prepare("SELECT sid FROM inbox_sessions WHERE sid=? AND expires_at>?").bind(data.sid, Math.floor(Date.now()/1000)).first();
+    return active ? data : null;
   } catch { return null; }
 }
 async function auth(request, env, csrfRequired = false) {
   if (typeof env.SESSION_SECRET !== "string" || new TextEncoder().encode(env.SESSION_SECRET).length < 32)
     return json({ error: "Authentication is not configured" }, 503);
-  const s = await getSession(request, env.SESSION_SECRET);
+  const s = await getSession(request, env);
   if (!s) return json({ error: "Authentication required" }, 401);
   if (csrfRequired) {
     const c = getCookies(request).inbox_csrf || "";
@@ -145,7 +147,10 @@ async function login(request, env) {
   await env.DB.prepare("DELETE FROM login_limits WHERE ip=?").bind(ip).run();
   await env.DB.prepare("DELETE FROM login_limits WHERE window_start < unixepoch()-86400").run();
   const csrf = b64url(crypto.getRandomValues(new Uint8Array(32)));
-  const token = await sessionToken(csrf, env.SESSION_SECRET);
+  const sid = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const expiresAt = Math.floor(Date.now() / 1000) + SESSION_SECONDS;
+  await env.DB.prepare("INSERT INTO inbox_sessions (sid,expires_at) VALUES (?,?)").bind(sid, expiresAt).run();
+  const token = await sessionToken(csrf, sid, env.SESSION_SECRET);
   const headers = new Headers();
   headers.append("Set-Cookie", "inbox_session=" + token + "; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=" + SESSION_SECONDS);
   headers.append("Set-Cookie", "inbox_csrf=" + csrf + "; Path=/; Secure; SameSite=Strict; Max-Age=" + SESSION_SECONDS);
@@ -244,6 +249,8 @@ async function route(request, env) {
   }
   if (request.method === "POST" && path === "/api/logout") {
     const e = await auth(request, env, true); if (e) return e;
+    const session = await getSession(request, env);
+    if (session) await env.DB.prepare("DELETE FROM inbox_sessions WHERE sid=?").bind(session.sid).run();
     const h = new Headers();
     h.append("Set-Cookie", "inbox_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0");
     h.append("Set-Cookie", "inbox_csrf=; Path=/; Secure; SameSite=Strict; Max-Age=0");
@@ -274,5 +281,6 @@ export default {
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(env.DB.prepare("DELETE FROM inbox_messages WHERE received_at < datetime('now','-30 days')").run());
     ctx.waitUntil(env.DB.prepare("DELETE FROM login_limits WHERE window_start < unixepoch()-86400").run());
+    ctx.waitUntil(env.DB.prepare("DELETE FROM inbox_sessions WHERE expires_at < unixepoch()").run());
   }
 };
