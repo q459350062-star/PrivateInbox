@@ -1,5 +1,6 @@
 import "dotenv/config";
 import express from "express";
+import { createTwilioProvider } from "./providers/twilio.js";
 import Database from "better-sqlite3";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -22,6 +23,7 @@ const WEBHOOK_URL = process.env.TWILIO_WEBHOOK_URL || "";
 const DB_PATH = process.env.DATABASE_PATH || path.join(__dirname, "..", "data", "privateinbox.sqlite");
 const loginAttempts = new Map();
 const sendAttempts = new Map();
+const provider = createTwilioProvider({ accountSid: SID, authToken: TOKEN, fromNumber: FROM, webhookUrl: WEBHOOK_URL });
 
 if (PASSWORD.length < 12) throw new Error("INBOX_PASSWORD must be at least 12 characters.");
 if (SESSION_SECRET.length < 32) throw new Error("SESSION_SECRET must be at least 32 characters.");
@@ -91,19 +93,7 @@ function requireSameSiteAction(req, res, next) {
   if (req.get("X-PrivateInbox-Request") !== "1") return res.status(403).json({ error: "Request rejected." });
   next();
 }
-function twilioConfigured() {
-  return Boolean(SID && TOKEN && FROM);
-}
-function twilioSignatureValid(req) {
-  if (!TOKEN || !WEBHOOK_URL) return false;
-  const supplied = req.get("X-Twilio-Signature") || "";
-  const params = req.body || {};
-  const suffix = Object.keys(params).sort().map(key => key + String(params[key])).join("");
-  const expected = crypto.createHmac("sha1", TOKEN).update(WEBHOOK_URL + suffix).digest("base64");
-  const a = Buffer.from(supplied);
-  const b = Buffer.from(expected);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
+function twilioConfigured() { return provider.configured; }
 function normalizePhone(value) {
   return typeof value === "string" && /^\+[1-9]\d{7,14}$/.test(value);
 }
@@ -178,23 +168,12 @@ app.post("/api/send", requireAuth, requireSameSiteAction, async (req, res) => {
   bucket.count += 1;
   sendAttempts.set(ip, bucket);
   try {
-    const form = new URLSearchParams({ To: to, From: FROM, Body: body });
-    const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${SID}/Messages.json`, {
-      method: "POST",
-      headers: {
-        Authorization: "Basic " + Buffer.from(SID + ":" + TOKEN).toString("base64"),
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: form,
-      signal: AbortSignal.timeout(15000),
-    });
-    const data = await response.json();
-    if (!response.ok) return res.status(502).json({ error: "SMS provider rejected the message." });
+    const sent = await provider.sendMessage(to, body);
     const now = new Date().toISOString();
     db.prepare(`INSERT OR IGNORE INTO messages
       (id, provider_sid, from_number, to_number, body, direction, status, created_at)
       VALUES (?, ?, ?, ?, ?, 'outbound', ?, ?)`)
-      .run(data.sid || crypto.randomUUID(), data.sid || null, FROM, to, encryptMessage(body), data.status || "queued", now);
+      .run(sent.sid, sent.sid, FROM, to, encryptMessage(body), sent.status, now);
     res.json({ ok: true });
   } catch {
     res.status(502).json({ error: "Could not reach the SMS provider." });
@@ -202,7 +181,7 @@ app.post("/api/send", requireAuth, requireSameSiteAction, async (req, res) => {
 });
 
 app.post("/webhooks/twilio/sms", (req, res) => {
-  if (!twilioSignatureValid(req)) return res.status(403).send("Invalid signature");
+  if (!provider.verifyWebhook(req.body, req.get("X-Twilio-Signature"))) return res.status(403).send("Invalid signature");
   const from = String(req.body?.From || "");
   const to = String(req.body?.To || "");
   const body = String(req.body?.Body || "");
