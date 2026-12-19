@@ -38,8 +38,9 @@ Git commits, screenshots, or application logs.
   rate-limit implementation.
 - Attach persistent storage at `/var/data` and set
   `DATABASE_PATH=/var/data/privateinbox.sqlite`.
-- Back up the database and `SESSION_SECRET` together. Losing the secret makes
-  previously encrypted message bodies unreadable and invalidates sessions.
+- Back up the database and `SESSION_SECRET` together. Losing or rotating the
+  secret makes existing encrypted message bodies unreadable; sessions are stored
+  separately as hashed tokens in SQLite and expire or revoke independently.
 - Restrict access to the hosting dashboard and its environment variables.
 - The current implementation stores message bodies encrypted, but phone numbers
   and message metadata remain visible in the database.
