@@ -43,7 +43,7 @@ function render(){
 }
 function renderDiagnostics(data){
   const root=$("diagnostics");root.replaceChildren();
-  if(!data.numbers.length){const empty=document.createElement("div");empty.className="empty";empty.textContent="尚未登记号码";root.append(empty);return;}
+  if(!data.numbers.length){const empty=document.createElement("div");empty.className="empty";empty.textContent="尚未登记号码";root.append(empty);}
   for(const n of data.numbers){
     const card=document.createElement("article");card.className="diagnostic-card";
     const title=document.createElement("strong");title.textContent=(n.label||"号码")+" · "+n.phone_number;
@@ -53,16 +53,22 @@ function renderDiagnostics(data){
     const unknown=document.createElement("div");unknown.className="diagnostic-note";unknown.textContent="运营商状态、号码类型、平台资格：未知（未独立验证）";
     card.append(title,state,count,last,unknown);root.append(card);
   }
+  const hook=document.createElement("p");hook.className="muted";hook.textContent=data.webhook_configured?"短信回调：已配置（不代表号码投递成功）":"短信回调：未配置";root.append(hook);
   const checked=document.createElement("p");checked.className="muted";checked.textContent="检测时间："+new Date(data.checked_at).toLocaleString();root.append(checked);
 }
 async function load(){
   $("status").textContent="正在加载…";
   try{
-    const [messages,numbers,diagnostics]=await Promise.all([api("/api/messages?limit=200"),api("/api/numbers"),api("/api/diagnostics")]);
+    const [messages,numbers,diagnosticsResult]=await Promise.all([
+      api("/api/messages?limit=200"),
+      api("/api/numbers"),
+      api("/api/diagnostics").then(data=>({ok:true,data})).catch(error=>({ok:false,error}))
+    ]);
     allMessages=messages;
     $("numbers").replaceChildren();
     for(const n of numbers){const el=document.createElement("div");el.className="number";el.textContent=(n.label||"号码")+" · "+n.phone_number;$("numbers").append(el);}
-    renderDiagnostics(diagnostics);
+    if(diagnosticsResult.ok) renderDiagnostics(diagnosticsResult.data);
+    else {const root=$("diagnostics");root.replaceChildren();const e=document.createElement("div");e.className="empty";e.textContent="号码检测暂不可用，短信收件箱仍可正常查看。";root.append(e);}
     $("status").textContent=allMessages.length+" 条短信";render();
   }catch(e){$("status").textContent="加载失败："+e.message;}
 }

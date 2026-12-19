@@ -211,7 +211,7 @@ def messages(request: Request, limit: int = 100, before: int | None = None):
 @app.post("/webhooks/signalwire")
 async def signalwire_inbound(request: Request):
     content_type = request.headers.get("content-type", "").lower()
-    if not content_type.startswith("application/x-www-form-urlencoded"):
+    if content_type.split(";", 1)[0].strip() != "application/x-www-form-urlencoded":
         raise HTTPException(415, "Unsupported webhook content type")
     chunks = []
     size = 0
@@ -221,9 +221,15 @@ async def signalwire_inbound(request: Request):
             raise HTTPException(413, "Webhook payload too large")
         chunks.append(chunk)
     try:
-        form = dict(parse_qsl(b"".join(chunks).decode("utf-8"), keep_blank_values=True))
-    except UnicodeDecodeError:
-        raise HTTPException(400, "Invalid webhook encoding")
+        pairs = parse_qsl(b"".join(chunks).decode("utf-8"), keep_blank_values=True,
+                          max_num_fields=100, strict_parsing=True)
+    except (UnicodeDecodeError, ValueError):
+        raise HTTPException(400, "Invalid webhook encoding or form")
+    form = {}
+    for key, value in pairs:
+        if key in form:
+            raise HTTPException(400, "Duplicate webhook field")
+        form[key] = value
     signature = request.headers.get("x-signalwire-signature", "")
     if not validate_request(SIGNALWIRE_SIGNING_KEY, signature,
                             SIGNALWIRE_WEBHOOK_URL, form):

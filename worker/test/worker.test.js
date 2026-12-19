@@ -106,7 +106,7 @@ test("webhook validates provider signature and stores registered number", async 
 
 test("repeated form fields are included in signature in original duplicate order", async () => {
   const bindings = env();
-  const body = "MessageSid=SM-repeat&To=%2B15551234567&From=%2B15557654321&Body=first&Body=second";
+  const body = "MessageSid=SM-repeat&To=%2B15551234567&From=%2B15557654321&Body=first&Extra=first&Extra=second";
   const form = new URLSearchParams(body);
   const entries = [...form.entries()].sort((a,b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
   const signature = createHmac("sha1", bindings.SIGNALWIRE_SIGNING_KEY)
@@ -207,4 +207,71 @@ test("webhook rejects a signed message for an unregistered number", async () => 
   }), bindings);
   assert.equal(response.status, 403);
   assert.equal(bindings.DB.state.inserted.length, 0);
+});
+
+
+test("webhook rejects duplicate required fields", async () => {
+  const bindings = env();
+  const body = "MessageSid=SM-dup&To=%2B15551234567&From=%2B15557654321&Body=first&Body=second";
+  const form = new URLSearchParams(body);
+  const entries = [...form.entries()].sort((a,b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  const signature = createHmac("sha1", bindings.SIGNALWIRE_SIGNING_KEY)
+    .update(bindings.SIGNALWIRE_WEBHOOK_URL + entries.map(([k,v]) => k+v).join("")).digest("base64");
+  const response = await worker.fetch(new Request(bindings.SIGNALWIRE_WEBHOOK_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-signalwire-signature": signature },
+    body
+  }), bindings);
+  assert.equal(response.status, 400);
+  assert.equal(bindings.DB.state.inserted.length, 0);
+});
+
+test("login fails closed when authentication secrets are missing", async () => {
+  const bindings = env();
+  bindings.SESSION_SECRET = "";
+  const response = await worker.fetch(new Request("https://inbox.example/api/login", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "password=correct-horse-battery-staple"
+  }), bindings);
+  assert.equal(response.status, 503);
+});
+
+test("webhook fails closed when signing configuration is missing", async () => {
+  const bindings = env();
+  bindings.SIGNALWIRE_SIGNING_KEY = "";
+  const response = await worker.fetch(new Request(bindings.SIGNALWIRE_WEBHOOK_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "MessageSid=SM-x"
+  }), bindings);
+  assert.equal(response.status, 503);
+});
+
+
+test("login rejects lookalike form content types", async () => {
+  const response = await worker.fetch(new Request("https://inbox.example/api/login", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded-evil" },
+    body: "password=wrong"
+  }), env());
+  assert.equal(response.status, 415);
+});
+
+
+test("authenticated diagnostics reports configuration without claiming number eligibility", async () => {
+  const bindings = env();
+  const login = await worker.fetch(new Request("https://inbox.example/api/login", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "192.0.2.77" },
+    body: "password=correct-horse-battery-staple"
+  }), bindings);
+  const cookies = login.headers.getSetCookie().map(value => value.split(";", 1)[0]).join("; ");
+  const response = await worker.fetch(new Request("https://inbox.example/api/diagnostics", {
+    headers: { cookie: cookies }
+  }), bindings);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.webhook_configured, true);
+  assert.deepEqual(result.numbers, []);
 });
