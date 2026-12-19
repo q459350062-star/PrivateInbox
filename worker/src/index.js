@@ -68,27 +68,27 @@ function getCookies(request) {
   }
   return out;
 }
-async function sessionToken(csrf, secret) {
+async function sessionToken(csrf, sid, secret) {
   const payload = b64url(new TextEncoder().encode(JSON.stringify({
-    exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS, csrf
+    exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS, csrf, sid
   })));
   return payload + "." + b64url(await sign(secret, payload));
 }
-async function getSession(request, secret) {
+async function getSession(request, env) {
   const token = getCookies(request).inbox_session || "";
   const i = token.lastIndexOf(".");
   if (i < 1) return null;
   const part = token.slice(0, i);
-  if (!equal(token.slice(i + 1), b64url(await sign(secret, part)))) return null;
+  if (!equal(token.slice(i + 1), b64url(await sign(env.SESSION_SECRET, part)))) return null;
   try {
     const data = JSON.parse(new TextDecoder().decode(decode64url(part)));
-    return data.exp > Date.now() / 1000 && typeof data.csrf === "string" ? data : null;
+    if (!(data.exp > Date.now() / 1000) || typeof data.csrf !== "string" || typeof data.sid !== "string") return null;\n    const active = await env.DB.prepare("SELECT sid FROM inbox_sessions WHERE sid=? AND expires_at>?").bind(data.sid, Math.floor(Date.now()/1000)).first();\n    return active ? data : null;
   } catch { return null; }
 }
 async function auth(request, env, csrfRequired = false) {
   if (typeof env.SESSION_SECRET !== "string" || new TextEncoder().encode(env.SESSION_SECRET).length < 32)
     return json({ error: "Authentication is not configured" }, 503);
-  const s = await getSession(request, env.SESSION_SECRET);
+  const s = await getSession(request, env);
   if (!s) return json({ error: "Authentication required" }, 401);
   if (csrfRequired) {
     const c = getCookies(request).inbox_csrf || "";
@@ -273,6 +273,6 @@ export default {
   },
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(env.DB.prepare("DELETE FROM inbox_messages WHERE received_at < datetime('now','-30 days')").run());
-    ctx.waitUntil(env.DB.prepare("DELETE FROM login_limits WHERE window_start < unixepoch()-86400").run());
+    ctx.waitUntil(env.DB.prepare("DELETE FROM login_limits WHERE window_start < unixepoch()-86400").run());\n    ctx.waitUntil(env.DB.prepare("DELETE FROM inbox_sessions WHERE expires_at < unixepoch()").run());
   }
 };
