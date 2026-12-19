@@ -138,6 +138,7 @@ def messages(request: Request, limit: int = 100, before: int | None = None):
     require_auth(request)
     limit = max(1, min(limit, 200))
     with db() as conn:
+        conn.execute("DELETE FROM inbox_messages WHERE received_at < NOW() - INTERVAL '30 days'")
         if before:
             rows = conn.execute(
                 """SELECT id, provider_message_id, inbox_number, from_number, body, received_at
