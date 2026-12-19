@@ -155,3 +155,56 @@ def test_webhook_rejects_oversized_body(client):
         headers={"Content-Type": "application/x-www-form-urlencoded"},
     )
     assert response.status_code == 413
+
+def test_login_rejects_oversized_form(client):
+    response = client.post(
+        "/api/login",
+        content=b"password=" + b"x" * 8192,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    assert response.status_code == 413
+
+
+def test_login_rejects_duplicate_password_fields(client):
+    response = client.post(
+        "/api/login",
+        content=b"password=first-password&password=second-password",
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    assert response.status_code == 400
+
+
+def test_logout_requires_valid_csrf_and_clears_cookies(client):
+    login_response = client.post("/api/login", data={"password": os.environ["INBOX_PASSWORD"]})
+    assert login_response.status_code == 200
+    csrf = client.cookies.get("inbox_csrf")
+    denied = client.post("/api/logout", headers={"X-CSRF-Token": "wrong"})
+    assert denied.status_code == 403
+    accepted = client.post("/api/logout", headers={"X-CSRF-Token": csrf})
+    assert accepted.status_code == 200
+    assert client.get("/api/session").status_code == 401
+
+
+def test_messages_purge_expired_records(client):
+    client.post("/api/login", data={"password": os.environ["INBOX_PASSWORD"]})
+    with main.db() as conn:
+        conn.execute(
+            "INSERT INTO inbox_numbers (phone_number, label) VALUES (%s, %s)",
+            ("+15550000002", "Test"),
+        )
+        conn.execute(
+            """INSERT INTO inbox_messages
+               (provider_message_id, inbox_number, from_number, body, received_at)
+               VALUES (%s, %s, %s, %s, NOW() - INTERVAL '31 days')""",
+            ("SM-expired", "+15550000002", "+15550000001", "expired"),
+        )
+        conn.execute(
+            """INSERT INTO inbox_messages
+               (provider_message_id, inbox_number, from_number, body, received_at)
+               VALUES (%s, %s, %s, %s, NOW() - INTERVAL '1 day')""",
+            ("SM-current", "+15550000002", "+15550000001", "current"),
+        )
+    response = client.get("/api/messages")
+    assert response.status_code == 200
+    assert [message["message_id"] for message in response.json()] == ["SM-current"]
+
