@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import "./private-inbox.css";
+import type { FormEvent } from "react";
 
 type Message = {
   id: string;
@@ -64,7 +64,7 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [session, refresh]);
 
-  async function signIn(event: React.FormEvent) {
+  async function signIn(event: FormEvent) {
     event.preventDefault();
     setBusy(true); setError("");
     try {
@@ -78,7 +78,7 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
-  async function send(event: React.FormEvent) {
+  async function send(event: FormEvent) {
     event.preventDefault();
     if (!to.trim() || !body.trim()) return;
     setBusy(true); setError(""); setNotice("");
