@@ -1,6 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import { createTwilioProvider } from "./providers/twilio.js";
+import { createMessageCipher } from "./security.js";
 import Database from "better-sqlite3";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -15,7 +16,7 @@ app.set("trust proxy", 1);
 const PORT = Number(process.env.PORT || 3000);
 const PASSWORD = process.env.INBOX_PASSWORD || "";
 const SESSION_SECRET = process.env.SESSION_SECRET || "";
-const MESSAGE_KEY = SESSION_SECRET ? Buffer.from(crypto.hkdfSync("sha256", Buffer.from(SESSION_SECRET), Buffer.alloc(0), Buffer.from("PrivateInbox message encryption v1"), 32)) : null;
+const { encryptMessage, decryptMessage } = createMessageCipher(SESSION_SECRET);
 const SID = process.env.TWILIO_ACCOUNT_SID || "";
 const TOKEN = process.env.TWILIO_AUTH_TOKEN || "";
 const FROM = process.env.TWILIO_FROM_NUMBER || "";
@@ -49,19 +50,6 @@ db.exec(`
   );
 `);
 
-function encryptMessage(plainText) {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv("aes-256-gcm", MESSAGE_KEY, iv);
-  const encrypted = Buffer.concat([cipher.update(plainText, "utf8"), cipher.final()]);
-  return ["v1", iv.toString("base64"), cipher.getAuthTag().toString("base64"), encrypted.toString("base64")].join(".");
-}
-function decryptMessage(value) {
-  if (!value.startsWith("v1.")) return value;
-  const [, ivText, tagText, dataText] = value.split(".");
-  const decipher = crypto.createDecipheriv("aes-256-gcm", MESSAGE_KEY, Buffer.from(ivText, "base64"));
-  decipher.setAuthTag(Buffer.from(tagText, "base64"));
-  return Buffer.concat([decipher.update(Buffer.from(dataText, "base64")), decipher.final()]).toString("utf8");
-}
 function readSessionToken(req) {
   return (req.headers.cookie || "").split(";").map(v => v.trim()).find(v => v.startsWith("pi_session="))?.slice(11) || "";
 }
