@@ -17,6 +17,7 @@ function makeDb() {
             return v || null;
           }
           if (sql.includes("SELECT sid FROM inbox_sessions")) {
+            if (state.failSessionLookup) throw new Error("D1 unavailable");
             const expiry = state.sessions.get(values[0]);
             return expiry && expiry > values[1] ? { sid: values[0] } : null;
           }
