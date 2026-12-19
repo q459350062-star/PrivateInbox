@@ -39,7 +39,10 @@ function makeDb() {
             state.login.set(values[0], old ? { attempts: old.attempts + 1, window_start: old.window_start } : { attempts: 1, window_start: Math.floor(Date.now()/1000) });
           }
           if (sql.includes("DELETE FROM login_limits WHERE ip")) state.login.delete(values[0]);
-          if (sql.includes("INSERT INTO inbox_sessions")) {\n            if (state.failSessionInsert) throw new Error("D1 unavailable");\n            state.sessions.set(values[0], values[1]);\n          }
+          if (sql.includes("INSERT INTO inbox_sessions")) {
+            if (state.failSessionInsert) throw new Error("D1 unavailable");
+            state.sessions.set(values[0], values[1]);
+          }
           if (sql.includes("DELETE FROM inbox_sessions WHERE sid")) state.sessions.delete(values[0]);
           if (sql.includes("INSERT INTO inbox_messages") && !state.inserted.some(row => row[0] === values[0])) state.inserted.push(values);
           return { success: true };
