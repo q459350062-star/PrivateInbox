@@ -60,7 +60,8 @@ does not promise acceptance by TikTok or any other service.
 
 ## Remaining work
 
-- Run the CI build and add automated API, encryption, and webhook tests.
+- CI verifies the frontend build, server syntax, login, access control, and logout revocation.
+- Add dedicated automated encryption and webhook-signature tests.
 - Add provider abstraction before supporting another SMS vendor.
 - Add a verified provider integration and test inbound/outbound SMS.
 - Review backup/restore and operational monitoring before production use.
