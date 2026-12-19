@@ -1,41 +1,64 @@
 # PrivateInbox
 
-A private, mobile-friendly SMS inbox project based on the open-source
+A private, mobile-first SMS inbox built from the open-source
 [Twilio Frontend](https://github.com/pokulabs/twilio-frontend).
 
-> **Status: security migration in progress.** The inherited frontend currently
-> calls Twilio directly from the browser with account credentials. Do not deploy
-> it with real credentials until the backend proxy migration is complete.
+## Current implementation
 
-## Project goals
+- [x] Replaced the inherited dashboard with a responsive inbox UI.
+- [x] Added a same-origin Express API; the browser never calls the SMS provider.
+- [x] Moved provider credentials to server-only environment variables.
+- [x] Added private single-password access with an HTTP-only, SameSite cookie.
+- [x] Added login and outbound-send rate limits.
+- [x] Added SQLite message persistence and duplicate webhook protection.
+- [x] Added Twilio inbound webhook signature validation.
+- [x] Removed the legacy browser credential client and its old integration UI.
+- [x] Added production security headers and a build workflow.
+- [ ] Run the hosted CI build and security tests.
+- [ ] Select a provider and number with confirmed inbound SMS support.
+- [ ] Deploy only after secrets, HTTPS, and persistent storage are configured.
 
-- A personal inbox with a clean interface that works well on iPhone Safari.
-- Keep all provider credentials on the server; never expose them to browser code.
-- Use a provider adapter so an SMS provider can be selected later.
-- Protect inbox access with private, single-user authentication.
-- Validate inbound webhooks and avoid logging message bodies or verification codes.
+## Run locally
 
-## Current status
+Requires Node.js 20 or newer.
 
-- [x] Source copied into the `PrivateInbox` repository.
-- [x] Security audit identified browser-side provider credential usage.
-- [ ] Replace direct browser-to-provider calls with authenticated server API routes.
-- [ ] Add verified inbound webhook handling.
-- [ ] Add private single-user authentication and persistent storage.
-- [ ] Add automated tests and deployment configuration.
-- [ ] Select and verify an SMS provider that supports inbound SMS for the desired number.
+```sh
+npm install
+cp .env.example .env
+# Set INBOX_PASSWORD (12+ characters) and SESSION_SECRET (32+ characters)
+npm run dev
+```
+
+Run the API in a second terminal:
+
+```sh
+npm start
+```
+
+Vite proxies `/api` and `/webhooks` to the API on port 3000.
+
+## Server environment
+
+See [.env.example](.env.example). Never put provider credentials in
+`VITE_*` variables, browser storage, or Git. Configure
+`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM_NUMBER`
+only after the provider and number are verified. Set
+`TWILIO_WEBHOOK_URL` to the exact public webhook URL configured at the
+provider.
+
+## Deployment
+
+See [Render deployment notes](docs/RENDER-DEPLOYMENT.md). No service or paid
+resource has been created by this repository change.
 
 ## Important
 
-The repository is a software project, not a phone-number provider. It does not
-include a phone number or guarantee that any platform will accept a virtual/VoIP
-number. No provider credentials or phone numbers should be committed to Git.
-
-See [docs/SECURITY-ARCHITECTURE.md](docs/SECURITY-ARCHITECTURE.md) for the
-migration plan.
+This is a personal inbox, not a public SMS activation service. It does not
+include a phone number. Virtual/VoIP numbers may be rejected by third-party
+services; no platform acceptance is guaranteed.
 
 ## Attribution
 
-The initial interface and application source are derived from
+The initial project was derived from
 [pokulabs/twilio-frontend](https://github.com/pokulabs/twilio-frontend).
-The upstream project is MIT-licensed; see [LICENSE](LICENSE).
+The upstream MIT license is retained in [LICENSE](LICENSE).
