@@ -12,7 +12,7 @@ from typing import Annotated
 from urllib.parse import parse_qsl
 
 import psycopg
-from fastapi import FastAPI, Form, Header, HTTPException, Request, Response
+from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -108,8 +108,43 @@ def home():
 def health():
     return {"status": "ok"}
 
+async def read_form_limited(request: Request, max_bytes: int = 8192):
+    content_type = request.headers.get("content-type", "").lower()
+    if not content_type.startswith("application/x-www-form-urlencoded"):
+        raise HTTPException(415, "Unsupported form content type")
+    declared = request.headers.get("content-length")
+    if declared:
+        try:
+            if int(declared) > max_bytes:
+                raise HTTPException(413, "Request body too large")
+        except ValueError:
+            raise HTTPException(400, "Invalid content length")
+    chunks = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > max_bytes:
+            raise HTTPException(413, "Request body too large")
+        chunks.append(chunk)
+    try:
+        pairs = parse_qsl(b"".join(chunks).decode("utf-8"), keep_blank_values=True,
+                          max_num_fields=20, strict_parsing=True)
+    except (UnicodeDecodeError, ValueError):
+        raise HTTPException(400, "Invalid form body")
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise HTTPException(400, "Duplicate form field")
+        fields[key] = value
+    return fields
+
+
 @app.post("/api/login")
-def login(request: Request, response: Response, password: Annotated[str, Form()]):
+async def login(request: Request, response: Response):
+    fields = await read_form_limited(request)
+    password = fields.get("password", "")
+    if not password:
+        raise HTTPException(400, "Password is required")
     ip = request.client.host if request.client else "unknown"
     now = time.time()
     attempts = LOGIN_ATTEMPTS.pop(ip, deque())
