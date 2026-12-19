@@ -40,3 +40,33 @@ separate provider charges; the website does not generate a phone number.
 - Messages can contain sensitive codes. Keep the account private.
 - Daily scheduled cleanup deletes messages older than 30 days.
 - Free-tier quotas and provider pricing can change.
+
+
+## Platform compatibility and number reputation
+
+PrivateInbox is a passive inbox: it receives and displays provider-delivered SMS.
+It does not register accounts, request verification codes, send SMS, rotate numbers,
+spoof caller IDs, or alter provider/carrier identity. It cannot control a platform's
+number reputation decision or guarantee acceptance by TikTok, Meta, Google, Apple,
+or any other service.
+
+For the best legitimate compatibility:
+- Use a real, dedicated US number assigned to you by a carrier/provider.
+- Confirm that the exact number has inbound SMS enabled; voice capability alone is
+  not proof of SMS capability.
+- Prefer a stable number that is not shared publicly, recycled between unrelated
+  users, or frequently replaced.
+- Keep the provider account, number ownership records, and account recovery details
+  consistent and current.
+- Do not repeatedly request codes, automate sign-ups, or use the inbox for bulk
+  account creation. Follow each platform's verification and regional eligibility
+  rules.
+- If a platform rejects the number, stop retrying and use that platform's official
+  alternate verification or support path. Repeated retries can worsen temporary
+  rate limits.
+
+A VoIP/virtual-number classification, prior number history, carrier filtering,
+country/region policy, and platform-specific eligibility are outside this website's
+control. The inbox must not claim that a number is "platform-safe" based only on
+successful webhook delivery. Test ordinary inbound SMS from a separate phone and
+confirm each platform's eligibility independently.
