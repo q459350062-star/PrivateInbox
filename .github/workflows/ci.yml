@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [privateinbox-secure-backend]
 
+concurrency:
+  group: privateinbox-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
