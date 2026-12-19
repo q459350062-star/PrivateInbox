@@ -28,6 +28,11 @@ function equal(a, b) {
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
+function maskPhoneNumber(value) {
+  const phone = String(value ?? "");
+  if (!phone) return "";
+  return "••••" + phone.slice(-4);
+}
 function encryptionKey(env) {
   const hex = env.MESSAGE_ENCRYPTION_KEY_HEX;
   if (typeof hex !== "string" || !/^[a-f0-9]{64}$/i.test(hex)) return null;
@@ -191,7 +196,7 @@ async function route(request, env) {
   if (request.method === "GET" && path === "/api/numbers") {
     const e = await auth(request, env); if (e) return e;
     const r = await env.DB.prepare("SELECT phone_number,label,created_at FROM inbox_numbers ORDER BY created_at").all();
-    return json(r.results);
+    return json(r.results.map(n => ({ ...n, phone_number: maskPhoneNumber(n.phone_number) })));
   }
   if (request.method === "GET" && path === "/api/diagnostics") {
     const e = await auth(request, env); if (e) return e;
@@ -206,6 +211,7 @@ async function route(request, env) {
       webhook_configured: Boolean(env.SIGNALWIRE_SIGNING_KEY && env.SIGNALWIRE_WEBHOOK_URL),
       numbers: r.results.map(n => ({
         ...n,
+        phone_number: maskPhoneNumber(n.phone_number),
         inbound_sms_observed: Number(n.received_messages) > 0,
         sms_capability: Number(n.received_messages) > 0 ? "observed" : "unknown",
         provider_status: "unknown",
@@ -226,7 +232,10 @@ async function route(request, env) {
     const r = await stmt.all();
     try {
       const messages = await Promise.all(r.results.map(async row => ({
-        ...row, body: await decryptMessage(row.body, env)
+        ...row,
+        to: maskPhoneNumber(row.to),
+        from: maskPhoneNumber(row.from),
+        body: await decryptMessage(row.body, env)
       })));
       return json(messages);
     } catch {

@@ -26,6 +26,7 @@ function makeDb() {
             id: i + 1, message_id: row[0], to: row[1], from: row[2], body: row[3],
             received_at: "2026-12-19 00:00:00"
           })) };
+          if (sql.includes("FROM inbox_numbers")) return { results: [{ phone_number: "+15551234567", label: "Primary", created_at: "2026-12-01 00:00:00" }] };
           return { results: [] };
         },
         async run() {
@@ -113,6 +114,20 @@ test("webhook validates provider signature and stores registered number", async 
   assert.equal(bindings.DB.state.inserted[0][3].includes("654321"), false);
 });
 
+test("number and message APIs mask full phone numbers", async () => {
+  const bindings = env();
+  const login = await worker.fetch(new Request("https://inbox.example/api/login", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "password=correct-horse-battery-staple"
+  }), bindings);
+  const cookies = login.headers.getSetCookie().map(value => value.split(";", 1)[0]).join("; ");
+  const numbers = await worker.fetch(new Request("https://inbox.example/api/numbers", { headers: { cookie: cookies } }), bindings);
+  assert.equal(numbers.status, 200);
+  assert.equal((await numbers.json())[0].phone_number, "••••4567");
+  const diagnostics = await worker.fetch(new Request("https://inbox.example/api/diagnostics", { headers: { cookie: cookies } }), bindings);
+  assert.equal((await diagnostics.json()).numbers[0].phone_number, "••••4567");
+});
+
 test("messages are encrypted at rest and decrypted only through authenticated API", async () => {
   const bindings = env();
   const login = await worker.fetch(new Request("https://inbox.example/api/login", {
@@ -136,7 +151,10 @@ test("messages are encrypted at rest and decrypted only through authenticated AP
   assert.equal(stored.includes("918273"), false);
   const inbox = await worker.fetch(new Request("https://inbox.example/api/messages", { headers: { cookie: cookies } }), bindings);
   assert.equal(inbox.status, 200);
-  assert.equal((await inbox.json())[0].body, "Your code is 918273");
+  const displayed = (await inbox.json())[0];
+  assert.equal(displayed.body, "Your code is 918273");
+  assert.equal(displayed.to, "••••4567");
+  assert.equal(displayed.from, "••••4321");
 });
 
 test("webhook fails closed without a message encryption key", async () => {
@@ -320,5 +338,8 @@ test("authenticated diagnostics reports configuration without claiming number el
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.equal(result.webhook_configured, true);
-  assert.deepEqual(result.numbers, []);
+  assert.equal(result.numbers.length, 1);
+  assert.equal(result.numbers[0].phone_number, "••••4567");
+  assert.equal(result.numbers[0].platform_eligibility, "unknown");
 });
+
