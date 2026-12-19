@@ -16,7 +16,7 @@ A private, mobile-first SMS inbox built from the open-source
 - [x] Added production security headers and a build workflow.
 - [x] CI verifies the frontend build, server syntax, login, access control, and logout revocation.
 - [x] Add Twilio webhook-signature and unconfigured-provider tests.
-- [ ] Add dedicated message-encryption tests.
+- [x] Add AES-GCM message encryption and wrong-key tests.
 - [ ] Select a provider and number with confirmed inbound SMS support.
 - [ ] Deploy only after secrets, HTTPS, and persistent storage are configured.
 
