@@ -1,60 +1,54 @@
-# Twilio Frontend
+# PrivateInbox
 
-A clean frontend-only webapp to send & receive SMS messages via Twilio.  
-You can use the hosted version of this app here: https://dashboard.pokulabs.com
+Personal, encrypted SMS inbox for numbers you own and control.
 
-## Features
+Designed for long-term, low-cost, private use (Cloudflare Workers + D1 free tier recommended).
 
-- View chat history
-- Respond to messages
-- Draft new messages
-- Receive messages dynamically via polling
-- New message notifications
-- Support for multiple Twilio phone numbers
-- PWA (mobile and desktop installable standalone app)
-    - `Desktop/mobile`: [MDN article on installing PWAs][InstallingPWAs]
-    - `iOS`: use Safari to navigate to the [hosted site][HostedSite]. Tap share icon, "Add to Home Screen".
-    - `Android`: use Chrome to navigate to [hosted site][HostedSite]. Tap three-dot menu, "Add to Home Screen".
+## What it does
 
-## Prerequisites
+- Receives inbound SMS via provider webhook (SignalWire Compatibility API)
+- Stores message bodies encrypted at rest (AES-256-GCM)
+- Password-protected web UI with signed HttpOnly session + CSRF
+- Automatic 30-day message retention + login rate limiting
+- Mobile-friendly static UI served from the same Worker origin
 
-- Twilio account
-- At least one Twilio phone number approved to send & receive SMS (A2P)
+## Recommended deployment path
 
-## Usage
+**Cloudflare Worker + D1** (free tier friendly)
 
-Enter your Twilio account `SID` and `AuthToken` to get started. The `Messages` tab will become enabled for you to access Twilio SMS sending & receiving in a familiar chat interface.
+→ See detailed guide: [docs/CLOUDFLARE_DEPLOYMENT.md](docs/CLOUDFLARE_DEPLOYMENT.md)
 
-## Screenshots
+There is also a FastAPI + PostgreSQL path under `backend/` (Render-oriented). Prefer the Cloudflare path for simplicity and cost unless you specifically need the Python stack.
 
-Login in  
-<img src='src/assets/img1.png' width='75%'>
+## Security highlights
 
-Messages  
-<img src='src/assets/img2.png' width='75%'>
+- Provider credentials and encryption keys never leave the Worker secrets
+- Webhook signature validation required
+- Constant-time comparisons for tokens
+- Security headers (CSP, HSTS, X-Frame-Options, etc.)
+- Phone numbers masked in API responses
+- No public unauthenticated message reading
 
-Mobile  
-<img src='src/assets/img3.png' width='30%'>
+## Important limitations
+
+This tool **cannot** bypass platform-side anti-abuse systems (device fingerprinting, number reputation, behavioral analysis, etc.). It only securely receives and displays SMS for numbers that already successfully receive them from the provider.
+
+Always use numbers you legitimately control and that have inbound SMS capability enabled by the provider.
 
 ## Development
 
-```
-$ pnpm install
-$ pnpm run dev
-# Access dev version on http://localhost:5173
-```
+### Worker
 
-## Deploy
-
-You can deploy to Netlify using this button:  
-[![Deploy to Netlify](https://www.netlify.com/img/deploy/button.svg)](https://app.netlify.com/start/deploy?repository=https://github.com/pokulabs/twilio-frontend)
-
-Or serve the `dist/` directory on your favorite static site host.
-
-```
-# Build for production into dist/
-$ pnpm run build
+```bash
+cd worker
+node --check src/index.js
+node --test
 ```
 
-[HostedSite]: https://dashboard.pokulabs.com/
-[InstallingPWAs]: https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Installing#installing_pwas
+### Backend (optional)
+
+See `backend/README.md`.
+
+## License
+
+See [LICENSE](LICENSE).
