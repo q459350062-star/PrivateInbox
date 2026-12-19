@@ -1,12 +1,12 @@
 {
-  "name": "Poku",
-  "short_name": "Poku",
-  "description": "Keep your humans in the loop",
+  "name": "PrivateInbox",
+  "short_name": "Inbox",
+  "description": "A private, personal SMS inbox.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#ffffff",
+  "background_color": "#f5f7fa",
+  "theme_color": "#f5f7fa",
   "icons": [
     {
       "src": "./logo.png",
