@@ -10,7 +10,7 @@ A private, mobile-first SMS inbox built from the open-source
 - [x] Moved provider credentials to server-only environment variables.
 - [x] Added private single-password access with an HTTP-only, SameSite cookie.
 - [x] Added login and outbound-send rate limits.
-- [x] Added SQLite message persistence and duplicate webhook protection.
+- [x] Added SQLite persistence, duplicate webhook protection, and AES-256-GCM encryption for message bodies.
 - [x] Added Twilio inbound webhook signature validation.
 - [x] Removed the legacy browser credential client and its old integration UI.
 - [x] Added production security headers and a build workflow.
