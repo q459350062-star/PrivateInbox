@@ -1,41 +1,48 @@
-# PrivateInbox API
+# PrivateInbox
 
-Single-owner API for an authenticated SMS inbox. Provider credentials stay in
-server environment variables; they must never be added to Vite variables or
-browser storage.
+Private, single-owner SMS inbox with a mobile web interface and a server-side
+SignalWire webhook receiver. Provider credentials never belong in browser code.
 
-## Required environment
+## Deploy as a Render Web Service
 
-- `DATABASE_URL`: Render PostgreSQL connection string.
-- `INBOX_PASSWORD`: a unique, long password used only for this inbox.
+Set the service root directory to `backend`.
+
+- Build command: `pip install -r requirements.txt`
+- Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`
+- Attach a managed PostgreSQL database and use its internal URL as `DATABASE_URL`.
+
+## Required environment variables
+
+- `DATABASE_URL`: Render PostgreSQL internal connection string.
+- `INBOX_PASSWORD`: unique password of at least 16 characters.
 - `SESSION_SECRET`: at least 32 random bytes, encoded as a string.
 - `SIGNALWIRE_SIGNING_KEY`: Project Signing Key from SignalWire API Credentials.
-- `SIGNALWIRE_WEBHOOK_URL`: exact public webhook URL configured in SignalWire.
-- `APP_ORIGIN`: exact HTTPS origin of the frontend, without a trailing slash.
+- `SIGNALWIRE_WEBHOOK_URL`: exact public URL configured for inbound SMS.
+- `APP_ORIGIN`: exact HTTPS origin of this web service, without a trailing slash.
 
-## Run
+The app is served at `/`; API routes are under `/api`. The webhook endpoint is
+`/webhooks/signalwire`. Keep this service private to your own use and do not
+enable public signup.
 
-```sh
-pip install -r requirements.txt
-uvicorn main:app --host 0.0.0.0 --port 10000
-```
+## Registering a number
 
-## Initial number registration
-
-After the database is created, add only numbers you own and have verified for
-inbound SMS:
+After deployment, add only a number you own and have confirmed can receive SMS:
 
 ```sql
 INSERT INTO inbox_numbers (phone_number, label)
 VALUES ('+1YOURNUMBER', 'Primary');
 ```
 
-The webhook verifies SignalWire's signature before parsing or storing a message,
-rejects unregistered destination numbers, and deduplicates provider message IDs.
+Configure the number's inbound-message webhook to the exact
+`SIGNALWIRE_WEBHOOK_URL`. The endpoint validates SignalWire's signature before
+storing anything, rejects unregistered destination numbers, and deduplicates
+provider message IDs.
 
-## Important status
+## Current limitations
 
-This API is not yet connected to the existing React interface. Do not expose
-the current frontend's direct Twilio credential flow publicly. SignalWire
-numbers marked SMS-disabled cannot receive SMS; enable inbound SMS and test
-with a separate phone before registering a number here.
+- The inbox UI currently supports viewing, filtering, refreshing, and copying
+  verification codes. It does not send messages.
+- The existing React/Twilio application remains separate and must not be
+  publicly deployed with provider credentials in the browser.
+- A number shown as SMS-disabled cannot receive SMS. Verify inbound SMS with
+  SignalWire and a separate phone before registering it.
