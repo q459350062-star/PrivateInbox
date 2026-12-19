@@ -1,0 +1,173 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import worker from "../src/index.js";
+
+function makeDb() {
+  const state = { inserted: [], login: new Map() };
+  return {
+    state,
+    prepare(sql) {
+      let values = [];
+      const statement = {
+        bind(...args) { values = args; return statement; },
+        async first() {
+          if (sql.includes("SELECT attempts, window_start")) {
+            const v = state.login.get(values[0]);
+            return v || null;
+          }
+          if (sql.includes("SELECT phone_number FROM inbox_numbers")) {
+            return values[0] === "+15551234567" ? { phone_number: values[0] } : null;
+          }
+          return null;
+        },
+        async all() { return { results: [] }; },
+        async run() {
+          if (sql.includes("INSERT INTO login_limits")) {
+            const old = state.login.get(values[0]);
+            state.login.set(values[0], old ? { attempts: old.attempts + 1, window_start: old.window_start } : { attempts: 1, window_start: Math.floor(Date.now()/1000) });
+          }
+          if (sql.includes("DELETE FROM login_limits WHERE ip")) state.login.delete(values[0]);
+          if (sql.includes("INSERT INTO inbox_messages") && !state.inserted.some(row => row[0] === values[0])) state.inserted.push(values);
+          return { success: true };
+        }
+      };
+      return statement;
+    }
+  };
+}
+
+const env = () => ({
+  DB: makeDb(),
+  INBOX_PASSWORD: "correct-horse-battery-staple",
+  SESSION_SECRET: "0123456789abcdef0123456789abcdef",
+  SIGNALWIRE_SIGNING_KEY: "unit-test-signing-key",
+  SIGNALWIRE_WEBHOOK_URL: "https://inbox.example.workers.dev/webhooks/signalwire",
+  ASSETS: { fetch: async () => new Response("static asset") }
+});
+
+test("health endpoint is public", async () => {
+  const response = await worker.fetch(new Request("https://inbox.example/health"), env());
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: "ok" });
+});
+
+test("private APIs reject unauthenticated requests", async () => {
+  const response = await worker.fetch(new Request("https://inbox.example/api/messages"), env());
+  assert.equal(response.status, 401);
+});
+
+test("login issues session and CSRF cookies", async () => {
+  const bindings = env();
+  const request = new Request("https://inbox.example/api/login", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "192.0.2.10" },
+    body: "password=correct-horse-battery-staple"
+  });
+  const response = await worker.fetch(request, bindings);
+  assert.equal(response.status, 200);
+  const cookies = response.headers.getSetCookie();
+  assert.equal(cookies.length, 2);
+  assert.match(cookies[0], /HttpOnly/);
+  assert.match(cookies[1], /inbox_csrf=/);
+});
+
+test("webhook rejects invalid signatures", async () => {
+  const bindings = env();
+  const body = new URLSearchParams({
+    MessageSid: "SM-test-1", To: "+15551234567", From: "+15557654321", Body: "Code 123456"
+  }).toString();
+  const response = await worker.fetch(new Request(bindings.SIGNALWIRE_WEBHOOK_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-signalwire-signature": "wrong" },
+    body
+  }), bindings);
+  assert.equal(response.status, 403);
+  assert.equal(bindings.DB.state.inserted.length, 0);
+});
+
+test("webhook validates provider signature and stores registered number", async () => {
+  const bindings = env();
+  const params = new URLSearchParams({
+    MessageSid: "SM-test-2", To: "+15551234567", From: "+15557654321", Body: "Code 654321"
+  });
+  const sorted = [...params.entries()].sort((a,b) => a[0].localeCompare(b[0])).map(([k,v]) => k+v).join("");
+  const signature = createHmac("sha1", bindings.SIGNALWIRE_SIGNING_KEY)
+    .update(bindings.SIGNALWIRE_WEBHOOK_URL + sorted).digest("base64");
+  const response = await worker.fetch(new Request(bindings.SIGNALWIRE_WEBHOOK_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-signalwire-signature": signature },
+    body: params.toString()
+  }), bindings);
+  assert.equal(response.status, 200);
+  assert.equal(bindings.DB.state.inserted.length, 1);
+  assert.equal(bindings.DB.state.inserted[0][0], "SM-test-2");
+});
+
+test("repeated form fields are included in signature in original duplicate order", async () => {
+  const bindings = env();
+  const body = "MessageSid=SM-repeat&To=%2B15551234567&From=%2B15557654321&Body=first&Body=second";
+  const form = new URLSearchParams(body);
+  const entries = [...form.entries()].sort((a,b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  const signature = createHmac("sha1", bindings.SIGNALWIRE_SIGNING_KEY)
+    .update(bindings.SIGNALWIRE_WEBHOOK_URL + entries.map(([k,v]) => k+v).join("")).digest("base64");
+  const response = await worker.fetch(new Request(bindings.SIGNALWIRE_WEBHOOK_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-signalwire-signature": signature },
+    body
+  }), bindings);
+  assert.equal(response.status, 200);
+  assert.equal(bindings.DB.state.inserted.length, 1);
+  assert.equal(bindings.DB.state.inserted[0][3], "first");
+});
+
+test("replayed MessageSid does not create a second stored message", async () => {
+  const bindings = env();
+  const params = new URLSearchParams({
+    MessageSid: "SM-replay", To: "+15551234567", From: "+15557654321", Body: "Code 777888"
+  });
+  const entries = [...params.entries()].sort((a,b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  const signature = createHmac("sha1", bindings.SIGNALWIRE_SIGNING_KEY)
+    .update(bindings.SIGNALWIRE_WEBHOOK_URL + entries.map(([k,v]) => k+v).join("")).digest("base64");
+  const makeRequest = () => new Request(bindings.SIGNALWIRE_WEBHOOK_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-signalwire-signature": signature },
+    body: params.toString()
+  });
+  assert.equal((await worker.fetch(makeRequest(), bindings)).status, 200);
+  assert.equal((await worker.fetch(makeRequest(), bindings)).status, 200);
+  assert.equal(bindings.DB.state.inserted.length, 1);
+});
+
+
+test("login rate limit blocks the sixth failed attempt in the same window", async () => {
+  const bindings = env();
+  const attempt = () => worker.fetch(new Request("https://inbox.example/api/login", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "192.0.2.55" },
+    body: "password=wrong"
+  }), bindings);
+  for (let i = 0; i < 5; i++) assert.equal((await attempt()).status, 401);
+  assert.equal((await attempt()).status, 429);
+});
+
+test("login rejects unsupported content types and oversized bodies", async () => {
+  const bindings = env();
+  const wrongType = await worker.fetch(new Request("https://inbox.example/api/login", {
+    method: "POST", headers: { "content-type": "application/json" }, body: "{}"
+  }), bindings);
+  assert.equal(wrongType.status, 415);
+  const oversized = await worker.fetch(new Request("https://inbox.example/api/login", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "content-length": "9000" },
+    body: "password=x"
+  }), bindings);
+  assert.equal(oversized.status, 413);
+});
+
+test("responses include baseline browser security headers", async () => {
+  const response = await worker.fetch(new Request("https://inbox.example/health"), env());
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get("x-frame-options"), "DENY");
+  assert.match(response.headers.get("content-security-policy"), /default-src 'self'/);
+});
