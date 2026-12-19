@@ -4,7 +4,7 @@ import { createHmac } from "node:crypto";
 import worker from "../src/index.js";
 
 function makeDb() {
-  const state = { inserted: [], login: new Map() };
+  const state = { inserted: [], login: new Map(), sessions: new Map() };
   return {
     state,
     prepare(sql) {
@@ -16,7 +16,7 @@ function makeDb() {
             const v = state.login.get(values[0]);
             return v || null;
           }
-          if (sql.includes("SELECT phone_number FROM inbox_numbers")) {
+          if (sql.includes("SELECT sid FROM inbox_sessions")) {\n            const expiry = state.sessions.get(values[0]);\n            return expiry && expiry > values[1] ? { sid: values[0] } : null;\n          }\n          if (sql.includes("SELECT phone_number FROM inbox_numbers")) {
             return values[0] === "+15551234567" ? { phone_number: values[0] } : null;
           }
           return null;
@@ -34,7 +34,7 @@ function makeDb() {
             const old = state.login.get(values[0]);
             state.login.set(values[0], old ? { attempts: old.attempts + 1, window_start: old.window_start } : { attempts: 1, window_start: Math.floor(Date.now()/1000) });
           }
-          if (sql.includes("DELETE FROM login_limits WHERE ip")) state.login.delete(values[0]);
+          if (sql.includes("DELETE FROM login_limits WHERE ip")) state.login.delete(values[0]);\n          if (sql.includes("INSERT INTO inbox_sessions")) state.sessions.set(values[0], values[1]);\n          if (sql.includes("DELETE FROM inbox_sessions WHERE sid")) state.sessions.delete(values[0]);
           if (sql.includes("INSERT INTO inbox_messages") && !state.inserted.some(row => row[0] === values[0])) state.inserted.push(values);
           return { success: true };
         }
@@ -343,3 +343,4 @@ test("authenticated diagnostics reports configuration without claiming number el
   assert.equal(result.numbers[0].platform_eligibility, "unknown");
 });
 
+\ntest("logout revokes the server-side session immediately", async () => {\n  const bindings = env();\n  const login = await worker.fetch(new Request("https://inbox.example/api/login", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "password=correct-horse-battery-staple" }), bindings);\n  const cookies = login.headers.getSetCookie().map(value => value.split(";", 1)[0]).join("; ");\n  assert.equal(bindings.DB.state.sessions.size, 1);\n  const csrf = cookies.split("; ").find(x => x.startsWith("inbox_csrf=")).split("=")[1];\n  const logout = await worker.fetch(new Request("https://inbox.example/api/logout", { method: "POST", headers: { cookie: cookies, "x-csrf-token": csrf } }), bindings);\n  assert.equal(logout.status, 200);\n  assert.equal(bindings.DB.state.sessions.size, 0);\n  const replay = await worker.fetch(new Request("https://inbox.example/api/messages", { headers: { cookie: cookies } }), bindings);\n  assert.equal(replay.status, 401);\n});\n
