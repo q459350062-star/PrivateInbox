@@ -2,7 +2,7 @@ name: PrivateInbox backend checks
 
 on:
   push:
-    branches: [feat/private-inbox-core]
+    branches: [main, feat/private-inbox-core]
     paths:
       - "backend/**"
       - ".github/workflows/privateinbox-backend.yml"
