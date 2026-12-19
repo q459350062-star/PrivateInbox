@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import time
+from contextlib import asynccontextmanager
 from collections import defaultdict, deque
 from pathlib import Path
 from typing import Annotated
@@ -30,7 +31,13 @@ if len(INBOX_PASSWORD) < 16:
 if len(SESSION_SECRET) < 32:
     raise RuntimeError("SESSION_SECRET must contain at least 32 bytes")
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    with db() as conn:
+        conn.execute(SCHEMA)
+    yield
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=Path(__file__).with_name("static")), name="assets")
 app.add_middleware(
     CORSMiddleware,
@@ -43,10 +50,16 @@ app.add_middleware(
 def db():
     return psycopg.connect(DATABASE_URL)
 
-@app.on_event("startup")
-def initialize_database():
-    with db() as conn:
-        conn.execute(SCHEMA)
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+    return response
 
 def b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).decode().rstrip("=")
