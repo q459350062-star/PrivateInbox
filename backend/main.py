@@ -188,6 +188,7 @@ async def signalwire_inbound(request: Request):
         raise HTTPException(400, "Missing required message fields")
 
     with db() as conn:
+        conn.execute("DELETE FROM inbox_messages WHERE received_at < NOW() - INTERVAL '30 days'")
         owned = conn.execute(
             "SELECT 1 FROM inbox_numbers WHERE phone_number = %s", (recipient,)
         ).fetchone()
