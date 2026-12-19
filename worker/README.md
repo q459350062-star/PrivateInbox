@@ -34,7 +34,9 @@ separate provider charges; the website does not generate a phone number.
 - Never place credentials in browser code or Git.
 - An SMS-disabled provider number cannot receive SMS; code cannot bypass this.
 - Test from a separate phone before relying on the inbox.
-- The webhook validator uses SignalWire's form-encoded compatibility signature.
+- The webhook validator uses SignalWire's form-encoded Compatibility API signature (sorted parameter names; repeated values retain order).
+- SIGNALWIRE_WEBHOOK_URL must exactly match the public callback URL, including scheme, host, path and any query string.
+- SignalWire signatures do not provide replay timestamps; message IDs are stored uniquely to make retries idempotent.
 - Messages can contain sensitive codes. Keep the account private.
 - Daily scheduled cleanup deletes messages older than 30 days.
 - Free-tier quotas and provider pricing can change.
