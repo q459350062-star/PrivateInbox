@@ -18,6 +18,8 @@ const TOKEN = process.env.TWILIO_AUTH_TOKEN || "";
 const FROM = process.env.TWILIO_FROM_NUMBER || "";
 const WEBHOOK_URL = process.env.TWILIO_WEBHOOK_URL || "";
 const DB_PATH = process.env.DATABASE_PATH || path.join(__dirname, "..", "data", "privateinbox.sqlite");
+const loginAttempts = new Map();
+const sendAttempts = new Map();
 
 if (PASSWORD.length < 12) throw new Error("INBOX_PASSWORD must be at least 12 characters.");
 if (SESSION_SECRET.length < 32) throw new Error("SESSION_SECRET must be at least 32 characters.");
@@ -97,11 +99,21 @@ app.use("/api", express.json({ limit: "20kb", type: "application/json" }));
 app.use("/webhooks/twilio/sms", express.urlencoded({ extended: false, limit: "20kb" }));
 
 app.post("/api/login", requireSameSiteAction, (req, res) => {
+  const ip = req.ip || "unknown";
+  const now = Date.now();
+  const bucket = loginAttempts.get(ip) || { count: 0, resetAt: now + 900000 };
+  if (now >= bucket.resetAt) { bucket.count = 0; bucket.resetAt = now + 900000; }
+  if (bucket.count >= 10) return res.status(429).json({ error: "Too many attempts. Try again later." });
   const supplied = typeof req.body?.password === "string" ? req.body.password : "";
   const a = Buffer.from(supplied);
   const b = Buffer.from(PASSWORD);
   const ok = a.length === b.length && crypto.timingSafeEqual(a, b);
-  if (!ok) return res.status(401).json({ error: "Incorrect password." });
+  if (!ok) {
+    bucket.count += 1;
+    loginAttempts.set(ip, bucket);
+    return res.status(401).json({ error: "Incorrect password." });
+  }
+  loginAttempts.delete(ip);
   res.cookie("pi_session", makeSession(), {
     httpOnly: true, secure: process.env.NODE_ENV === "production",
     sameSite: "strict", path: "/", maxAge: 7 * 24 * 60 * 60 * 1000,
