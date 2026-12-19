@@ -42,6 +42,7 @@ provider message IDs.
 
 - The 30-day retention purge is opportunistic: it runs when messages are read
   or a webhook is received. It is not a scheduled exact-deadline deletion job.
+- Login form parsing is limited to 8 KiB and rejects duplicate fields.
 - Login throttling is process-local and intended for a single web instance;
   it is not shared across multiple instances.
 
