@@ -1,4 +1,4 @@
-import { detectPlatform, extractVerificationCode } from "/assets/message-utils.js";
+import { detectPlatform, extractVerificationCode } from "/message-utils.js";
 const $ = (id) => document.getElementById(id);
 let allMessages = [];
 const cookie = (name) => document.cookie.split("; ").find(x => x.startsWith(name + "="))?.split("=").slice(1).join("=") || "";
