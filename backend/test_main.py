@@ -208,3 +208,24 @@ def test_messages_purge_expired_records(client):
     assert response.status_code == 200
     assert [message["message_id"] for message in response.json()] == ["SM-current"]
 
+
+
+def test_webhook_rejects_duplicate_fields_before_signature_validation(client, monkeypatch):
+    called = []
+    monkeypatch.setattr(main, "validate_request", lambda *args, **kwargs: called.append(True) or True)
+    response = client.post(
+        "/webhooks/signalwire",
+        content=b"MessageSid=SM-dup&From=%2B15550000001&To=%2B15550000002&Body=first&Body=second",
+        headers={"Content-Type": "application/x-www-form-urlencoded", "X-SignalWire-Signature": "test"},
+    )
+    assert response.status_code == 400
+    assert not called
+
+
+def test_webhook_rejects_lookalike_content_type(client):
+    response = client.post(
+        "/webhooks/signalwire",
+        content=b"MessageSid=x",
+        headers={"Content-Type": "application/x-www-form-urlencoded-evil"},
+    )
+    assert response.status_code == 415
