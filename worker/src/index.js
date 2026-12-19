@@ -147,7 +147,10 @@ async function login(request, env) {
   await env.DB.prepare("DELETE FROM login_limits WHERE ip=?").bind(ip).run();
   await env.DB.prepare("DELETE FROM login_limits WHERE window_start < unixepoch()-86400").run();
   const csrf = b64url(crypto.getRandomValues(new Uint8Array(32)));
-  const token = await sessionToken(csrf, env.SESSION_SECRET);
+  const sid = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const expiresAt = Math.floor(Date.now() / 1000) + SESSION_SECONDS;
+  await env.DB.prepare("INSERT INTO inbox_sessions (sid,expires_at) VALUES (?,?)").bind(sid, expiresAt).run();
+  const token = await sessionToken(csrf, sid, env.SESSION_SECRET);
   const headers = new Headers();
   headers.append("Set-Cookie", "inbox_session=" + token + "; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=" + SESSION_SECONDS);
   headers.append("Set-Cookie", "inbox_csrf=" + csrf + "; Path=/; Secure; SameSite=Strict; Max-Age=" + SESSION_SECONDS);
